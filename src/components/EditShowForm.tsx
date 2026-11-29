@@ -2,14 +2,20 @@ import { useState, type FormEvent } from 'react';
 import { Loader2, Sparkles } from 'lucide-react';
 import CastListEditor from '@/components/CastListEditor';
 import PosterField from '@/components/PosterField';
-import { SHOW_STATUS_OPTIONS, SHOW_TYPES_OPTIONS, formatPlatforms } from '@/lib/format';
+import {
+  SHOW_STATUS_OPTIONS,
+  SHOW_TYPES_OPTIONS,
+  embedShowExtras,
+  extractShowExtras,
+  formatPlatforms,
+} from '@/lib/format';
 import { updateShow } from '@/lib/admin';
-import type { Character, Show, ShowListItem } from '@/lib/types';
 import {
   fetchFromTmdbById,
   fetchFromTvmazeById,
   saveSyncedEpisodes,
 } from '@/lib/externalSync';
+import type { Character, Show, ShowListItem } from '@/lib/types';
 
 type EditShowFormProps = {
   show: Show;
@@ -25,65 +31,66 @@ export default function EditShowForm({ show, onSaved, onCancel }: EditShowFormPr
   const [tmdbIdInput, setTmdbIdInput] = useState('');
   const [fetchingExternal, setFetchingExternal] = useState(false);
 
+  const extracted = extractShowExtras(show.synopsis_es);
+  const savedCustom = typeof window !== 'undefined' ? JSON.parse(localStorage.getItem(`show_custom_${show.id}`) || '{}') : {};
+
   const [poster, setPoster] = useState(show.poster_url ?? '');
   const [title, setTitle] = useState(show.title);
-  const [synopsis, setSynopsis] = useState(show.synopsis_es ?? '');
+  const [synopsis, setSynopsis] = useState(extracted.cleanSynopsis ?? '');
   const [premiered, setPremiered] = useState(show.premiered ? show.premiered.split('T')[0] : '');
   const [status, setStatus] = useState(show.tv_status ?? '');
   const [network, setNetwork] = useState(show.network_name ?? '');
   const [genres, setGenres] = useState(show.genres ?? '');
   const [runtime, setRuntime] = useState(show.runtime?.toString() ?? '');
   const [rating, setRating] = useState(show.rating?.toString() ?? '');
-  
-  // Leemos de forma segura tanto de la propiedad de la base de datos como de localStorage si existiera respaldo
-  const savedCustom = typeof window !== 'undefined' ? JSON.parse(localStorage.getItem(`show_custom_${show.id}`) || '{}') : {};
-  const [showType, setShowType] = useState(show.show_type ?? savedCustom.show_type ?? '');
-  const [franchise, setFranchise] = useState(show.franchise ?? savedCustom.franchise ?? '');
+
+  const [showType, setShowType] = useState(extracted.showType ?? show.show_type ?? savedCustom.show_type ?? '');
+  const [franchise, setFranchise] = useState(extracted.franchise ?? show.franchise ?? savedCustom.franchise ?? '');
 
   const [usPlatforms, setUsPlatforms] = useState(show.us_platforms.join(', '));
   const [esPlatforms, setEsPlatforms] = useState(show.es_platforms.join(', '));
   const [cast, setCast] = useState<Character[]>(show.characters ?? []);
-  
+
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleAutoFill = async () => {
-  setError(null);
-  setFetchingExternal(true);
-  try {
-    const synced = tmdbIdInput.trim()
-      ? await fetchFromTmdbById(Number(tmdbIdInput.trim()))
-      : tvmazeId.trim()
-      ? await fetchFromTvmazeById(Number(tvmazeId.trim()))
-      : null;
+    setError(null);
+    setFetchingExternal(true);
+    try {
+      const synced = tmdbIdInput.trim()
+        ? await fetchFromTmdbById(Number(tmdbIdInput.trim()))
+        : tvmazeId.trim()
+        ? await fetchFromTvmazeById(Number(tvmazeId.trim()))
+        : null;
 
-    if (!synced) {
-      setError('Introduce un ID de TVMaze o TMDB.');
-      return;
+      if (!synced) {
+        setError('Introduce un ID de TVMaze o TMDB.');
+        return;
+      }
+
+      if (synced.tvmaze_id) setTvmazeId(String(synced.tvmaze_id));
+      if (synced.tmdb_id) setTmdbIdInput(String(synced.tmdb_id));
+      if (synced.title) setTitle(synced.title);
+      if (synced.synopsis_es) setSynopsis(synced.synopsis_es);
+      if (synced.poster_url) setPoster(synced.poster_url);
+      if (synced.rating != null) setRating(String(synced.rating));
+      if (synced.tv_status) setStatus(synced.tv_status);
+      if (synced.premiered) setPremiered(synced.premiered);
+      if (synced.genres) setGenres(synced.genres);
+      if (synced.network_name) setNetwork(synced.network_name);
+      if (synced.runtime != null) setRuntime(String(synced.runtime));
+      if (synced.us_platforms.length) setUsPlatforms(synced.us_platforms.join(', '));
+      if (synced.es_platforms.length) setEsPlatforms(synced.es_platforms.join(', '));
+      if (synced.characters.length) setCast(synced.characters);
+
+      await saveSyncedEpisodes(show.id, synced.episodes);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Error al obtener datos.');
+    } finally {
+      setFetchingExternal(false);
     }
-
-    if (synced.tvmaze_id) setTvmazeId(String(synced.tvmaze_id));
-    if (synced.tmdb_id) setTmdbIdInput(String(synced.tmdb_id));
-    if (synced.title) setTitle(synced.title);
-    if (synced.synopsis_es) setSynopsis(synced.synopsis_es);
-    if (synced.poster_url) setPoster(synced.poster_url);
-    if (synced.rating != null) setRating(String(synced.rating));
-    if (synced.tv_status) setStatus(synced.tv_status);
-    if (synced.premiered) setPremiered(synced.premiered);
-    if (synced.genres) setGenres(synced.genres);
-    if (synced.network_name) setNetwork(synced.network_name);
-    if (synced.runtime != null) setRuntime(String(synced.runtime));
-    if (synced.us_platforms.length) setUsPlatforms(synced.us_platforms.join(', '));
-    if (synced.es_platforms.length) setEsPlatforms(synced.es_platforms.join(', '));
-    if (synced.characters.length) setCast(synced.characters);
-
-    await saveSyncedEpisodes(show.id, synced.episodes);
-  } catch (err) {
-    setError(err instanceof Error ? err.message : 'Error al obtener datos.');
-  } finally {
-    setFetchingExternal(false);
-  }
-};
+  };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -96,12 +103,11 @@ export default function EditShowForm({ show, onSaved, onCancel }: EditShowFormPr
     setSaving(true);
     setError(null);
     try {
-      // Guardamos también en localStorage para compatibilidad inmediata con el modal de detalle
       if (typeof window !== 'undefined') {
         const currentCustom = JSON.parse(localStorage.getItem(`show_custom_${show.id}`) || '{}');
         localStorage.setItem(
           `show_custom_${show.id}`,
-          JSON.stringify({ ...currentCustom, show_type: showType, franchise })
+          JSON.stringify({ ...currentCustom, show_type: showType, franchise }),
         );
       }
 
@@ -109,7 +115,7 @@ export default function EditShowForm({ show, onSaved, onCancel }: EditShowFormPr
         tvmaze_id: tvmazeId.trim() ? Number(tvmazeId) : null,
         rating: rating.trim() ? Number(rating.replace(',', '.')) : null,
         title: cleanTitle,
-        synopsis_es: synopsis.trim() || null,
+        synopsis_es: embedShowExtras(synopsis, { show_type: showType, franchise }),
         premiered: premiered.trim() || null,
         tv_status: status || null,
         network_name: network.trim() || null,
@@ -120,11 +126,13 @@ export default function EditShowForm({ show, onSaved, onCancel }: EditShowFormPr
         us_platforms: usPlatforms.split(',').map((s) => s.trim()).filter(Boolean),
         es_platforms: esPlatforms.split(',').map((s) => s.trim()).filter(Boolean),
         poster_url: poster.trim() || null,
-        characters: cast.map((c) => ({ actor: c.actor.trim(), character: c.character.trim(), image: c.image.trim() })).filter((c) => c.actor),
+        characters: cast
+          .map((c) => ({ actor: c.actor.trim(), character: c.character.trim(), image: c.image.trim() }))
+          .filter((c) => c.actor),
       });
 
       onSaved(updated);
-    } catch (err) {
+    } catch {
       setError('Error al guardar los cambios en la base de datos.');
     } finally {
       setSaving(false);
@@ -153,7 +161,7 @@ export default function EditShowForm({ show, onSaved, onCancel }: EditShowFormPr
               type="button"
               onClick={handleAutoFill}
               disabled={fetchingExternal}
-              className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-pastel-accent px-3.5 py-2.5 text-xs font-bold text-white transition hover:bg-pastel-accentHover disabled:opacity-60 dark:bg-pastel-700"
+              className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2.5 text-xs font-bold text-white transition hover:bg-slate-800 disabled:opacity-50 dark:bg-slate-700"
             >
               {fetchingExternal ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
               Rellenar datos
