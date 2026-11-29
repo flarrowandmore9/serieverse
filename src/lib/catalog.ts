@@ -44,9 +44,13 @@ export async function fetchCatalog({ search, genre, sort }: CatalogQuery, limit:
 
   const { data, error } = await query.order('title').limit(limit);
   if (error) throw new Error(error.message);
+
   return ((data ?? []) as ShowListItem[]).filter((item: any) => {
     const t = String(item?.tv_type ?? 'scripted').trim().toLowerCase();
-    return t === '' || t === 'scripted' || t === 'animation' || t === 'documentary';
+    const g = String(item?.genres ?? '').toLowerCase();
+    if (t && t !== 'scripted' && t !== 'animation' && t !== 'documentary') return false;
+    if (g.includes('movie') || g.includes('película')) return false;
+    return true;
   });
 }
 
