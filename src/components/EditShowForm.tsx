@@ -63,6 +63,7 @@ export default function EditShowForm({ show, onSaved, onCancel }: EditShowFormPr
     }
 
     if (synced.tvmaze_id) setTvmazeId(String(synced.tvmaze_id));
+    if (synced.tmdb_id) setTmdbIdInput(String(synced.tmdb_id));
     if (synced.title) setTitle(synced.title);
     if (synced.synopsis_es) setSynopsis(synced.synopsis_es);
     if (synced.poster_url) setPoster(synced.poster_url);
