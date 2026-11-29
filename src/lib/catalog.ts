@@ -92,20 +92,43 @@ export async function fetchShowsForPlatform(
 ): Promise<ShowListItem[]> {
   if (!platforms || platforms.length === 0) return [];
 
-  const normalizedTargets = new Set<string>();
-  const rawTargets: string[] = [];
-
-  for (const item of platforms) {
-    for (const part of item.split(',')) {
-      const cleaned = part.trim();
-      if (!cleaned) continue;
-      rawTargets.push(cleaned.toLowerCase());
-      const norm = normalizePlatformOrNetwork(cleaned);
-      if (norm) normalizedTargets.add(norm.toLowerCase());
-    }
-  }
+  const rawTargets = platforms
+    .flatMap((n) => n.split(','))
+    .map((n) => n.trim().toLowerCase())
+    .filter(Boolean);
 
   if (rawTargets.length === 0) return [];
+
+  const { data, error } = await supabase
+    .from('shows')
+    .select(LIST_COLUMNS)
+    .order('title')
+    .limit(2000);
+  if (error) throw new Error(error.message);
+
+  const allShows = (data ?? []) as ShowListItem[];
+
+  const matchesValue = (val: string | null | undefined): boolean => {
+    if (!val) return false;
+    const low = val.trim().toLowerCase();
+    if (!low) return false;
+    const norm = (normalizePlatformOrNetwork(val) ?? val).trim().toLowerCase();
+    return rawTargets.some((t) => low === t || low.includes(t) || norm === t || norm.includes(t));
+  };
+
+  return allShows.filter((show) => {
+    const netMatch = matchesValue(show.network_name);
+    const regionalList =
+      scope === 'es'
+        ? (Array.isArray(show.es_platforms) ? show.es_platforms : [])
+        : (Array.isArray(show.us_platforms) ? show.us_platforms : []);
+
+    if (category === 'networks') {
+      return netMatch || regionalList.some(matchesValue);
+    }
+    return regionalList.some(matchesValue) || netMatch;
+  });
+}
 
   const { data, error } = await supabase
     .from('shows')
