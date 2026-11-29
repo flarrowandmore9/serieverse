@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Star, Tv } from 'lucide-react';
 import ListToggle from '@/components/ListToggle';
-import { statusLabel } from '@/lib/format';
 import type { ShowListItem } from '@/lib/types';
 
 type ShowCardProps = {
@@ -22,10 +21,12 @@ const showTypeLabels: Record<string, string> = {
 };
 
 export default function ShowCard({ show, onOpen, onRequireLogin }: ShowCardProps) {
-  const status = statusLabel(show.tv_status);
-  const platform = show.es_platforms[0] ?? show.us_platforms[0] ?? show.network_name ?? 'Sin plataforma';
+  const platform =
+    show.network_name?.trim() ||
+    show.us_platforms?.[0] ||
+    show.es_platforms?.[0] ||
+    'Sin emisión';
 
-  // Usamos un estado para asegurar que la tarjeta cargue y pinte los datos locales correctamente
   const [customData, setCustomData] = useState<{ show_type?: string; franchise?: string }>({});
 
   useEffect(() => {
@@ -35,13 +36,13 @@ export default function ShowCard({ show, onOpen, onRequireLogin }: ShowCardProps
         setCustomData(JSON.parse(saved));
       }
     } catch {
-      // Por si hay algún fallo con el formato del JSON
+      // Ignorar errores de formato JSON
     }
   }, [show.id]);
 
-  const rawShowType = customData.show_type ?? (show as any).show_type;
+  const rawShowType = show.show_type ?? customData.show_type;
   const showType = rawShowType ? (showTypeLabels[rawShowType] ?? rawShowType) : null;
-  const franchise = customData.franchise ?? (show as any).franchise;
+  const franchise = show.franchise ?? customData.franchise;
 
   const genresText = show.genres ?? 'Sin género';
   const subtitleText = [genresText, showType, franchise].filter(Boolean).join(' · ');
