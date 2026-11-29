@@ -1,6 +1,6 @@
 import { FUNCTIONS_URL, SUPABASE_ANON_KEY, supabase } from '@/lib/supabase';
-import type { Character, Episode, EpisodeRole, Profile, ShowListItem, SpecialTag, Suggestion, SuggestionStatus } from '@/lib/types';
 import { saveSyncedEpisodes } from '@/lib/externalSync';
+import type { Character, Episode, EpisodeRole, Profile, ShowListItem, SpecialTag, Suggestion, SuggestionStatus } from '@/lib/types';
 
 export type ShowInput = {
   tvmaze_id: number | null;
@@ -196,24 +196,7 @@ export async function addShow(showData: Record<string, any>) {
   }
 
   if (episodesToInsert.length > 0 && savedShow?.id) {
-    const episodesWithShowId = episodesToInsert.map((e: any) => ({
-      tvmaze_episode_id: e.tvmaze_episode_id,
-      show_id: savedShow.id,
-      season: e.season,
-      number: e.number,
-      name: e.name,
-      airdate: e.airdate,
-      runtime: e.runtime ?? null,
-      episode_type: e.episode_type ?? 'regular',
-    }));
-
-    for (let i = 0; i < episodesWithShowId.length; i += 100) {
-      const batch = episodesWithShowId.slice(i, i + 100);
-      const { error: epError } = await supabase
-        .from('episodes')
-        .upsert(batch, { onConflict: 'tvmaze_episode_id' });
-      if (epError) throw new Error(epError.message);
-    }
+    await saveSyncedEpisodes(savedShow.id, episodesToInsert);
   }
 
   return savedShow;
