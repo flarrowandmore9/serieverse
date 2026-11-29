@@ -1,5 +1,6 @@
 import { FUNCTIONS_URL, SUPABASE_ANON_KEY, supabase } from '@/lib/supabase';
 import type { Character, Episode, EpisodeRole, Profile, ShowListItem, SpecialTag, Suggestion, SuggestionStatus } from '@/lib/types';
+import { saveSyncedEpisodes } from '@/lib/externalSync';
 
 export type ShowInput = {
   tvmaze_id: number | null;
