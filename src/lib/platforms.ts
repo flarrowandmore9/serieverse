@@ -6,6 +6,7 @@ export const TARGET_NETWORKS_AND_PLATFORMS = [
   'NBC',
   'FOX',
   'AMC',
+  'AMC+',
   'FX',
   'Starz',
   'Freeform',
@@ -28,6 +29,7 @@ export const TARGET_NETWORKS_AND_PLATFORMS = [
   'Mediaset',
   'Movistar Plus+',
   'Filmin',
+  'FOX (España)',
 ] as const;
 
 const ALIAS_MAP: Record<string, string> = {
@@ -40,7 +42,8 @@ const ALIAS_MAP: Record<string, string> = {
   'fox': 'FOX',
   'fox (us)': 'FOX',
   'amc': 'AMC',
-  'amc+': 'AMC',
+  'amc+': 'AMC+',
+  'amc plus': 'AMC+',
   'fx': 'FX',
   'fx networks': 'FX',
   'fxx': 'FX',
@@ -50,6 +53,7 @@ const ALIAS_MAP: Record<string, string> = {
   'netflix': 'Netflix',
   'amazon prime video': 'Prime Video',
   'prime video': 'Prime Video',
+  'amazon': 'Prime Video',
   'hbo': 'HBO',
   'hbo max': 'HBO Max',
   'max': 'HBO Max',
@@ -78,6 +82,8 @@ const ALIAS_MAP: Record<string, string> = {
   'antena 3': 'Atresmedia',
   'atresplayer': 'Atresmedia',
   'atresplayer premium': 'Atresmedia',
+  'atresplayer originals': 'Atresmedia',
+  'atresmedia televisión': 'Atresmedia',
   'mediaset': 'Mediaset',
   'telecinco': 'Mediaset',
   'cuatro': 'Mediaset',
@@ -85,7 +91,12 @@ const ALIAS_MAP: Record<string, string> = {
   'movistar plus+': 'Movistar Plus+',
   'movistar+': 'Movistar Plus+',
   'movistar plus': 'Movistar Plus+',
+  'movistar': 'Movistar Plus+',
   'filmin': 'Filmin',
+  'fox españa': 'FOX (España)',
+  'fox espana': 'FOX (España)',
+  'fox (españa)': 'FOX (España)',
+  'fox spain': 'FOX (España)',
 };
 
 export function normalizePlatformOrNetwork(rawName?: string | null): string | null {
@@ -96,7 +107,6 @@ export function normalizePlatformOrNetwork(rawName?: string | null): string | nu
   const key = cleaned.toLowerCase();
   if (ALIAS_MAP[key]) return ALIAS_MAP[key];
 
-  // Coincidencia parcial segura para variantes con país o sufijos
   for (const [aliasKey, canonical] of Object.entries(ALIAS_MAP)) {
     if (key.includes(aliasKey) && aliasKey.length >= 3) {
       return canonical;
