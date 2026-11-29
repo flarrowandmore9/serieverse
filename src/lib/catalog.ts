@@ -130,50 +130,6 @@ export async function fetchShowsForPlatform(
   });
 }
 
-  if (rawTargets.length === 0) return [];
-
-  const { data, error } = await supabase
-    .from('shows')
-    .select(LIST_COLUMNS)
-    .order('title')
-    .limit(1000);
-  if (error) throw new Error(error.message);
-
-  const allShows = (data ?? []) as ShowListItem[];
-
-  const matchesValue = (rawVal: string | null | undefined): boolean => {
-    if (!rawVal) return false;
-    const valLower = rawVal.trim().toLowerCase();
-    if (!valLower) return false;
-    const normVal = (normalizePlatformOrNetwork(rawVal) ?? rawVal).trim().toLowerCase();
-
-    if (normalizedTargets.has(normVal)) return true;
-    return rawTargets.some(
-      (target) =>
-        valLower === target ||
-        valLower.includes(target) ||
-        normVal === target ||
-        normVal.includes(target),
-    );
-  };
-
-  return allShows.filter((show) => {
-    const regionPlatforms =
-      scope === 'es'
-        ? (Array.isArray(show.es_platforms) ? show.es_platforms : [])
-        : (Array.isArray(show.us_platforms) ? show.us_platforms : []);
-
-    const matchesPlatformList = regionPlatforms.some((plat) => matchesValue(plat));
-    const matchesNet = matchesValue(show.network_name);
-
-    if (category === 'networks') {
-      return matchesNet;
-    }
-
-    return matchesPlatformList;
-  });
-}
-
 export async function fetchPlatformOptions(): Promise<{ us: string[]; es: string[] }> {
   const { data, error } = await supabase.from('shows').select('us_platforms, es_platforms');
   if (error) throw new Error(error.message);
