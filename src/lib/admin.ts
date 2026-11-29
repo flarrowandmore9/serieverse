@@ -2,12 +2,12 @@ import { FUNCTIONS_URL, SUPABASE_ANON_KEY, supabase } from '@/lib/supabase';
 import type { Character, Episode, EpisodeRole, Profile, ShowListItem, SpecialTag, Suggestion, SuggestionStatus } from '@/lib/types';
 
 export type ShowInput = {
-  tvmaze_id: number | null;
-  imdb_id: string | null;
-  title: string;
-  synopsis_es: string | null;
-  us_platforms: string[];
-  es_platforms: string[];
+  tvmaze_id: number | null;
+  imdb_id: string | null;
+  title: string;
+  synopsis_es: string | null;
+  us_platforms: string[];
+  es_platforms: string[];
 };
 
 export type ShowPatch = {
@@ -26,57 +26,56 @@ export type ShowPatch = {
 };
 
 export type EpisodePatch = {
-  show_id?: number;
-  season?: number;
-  number?: number;
-  name: string | null;
-  airdate: string;
-  runtime: number | null;
-  episode_type?: string | null;
-  role_override?: EpisodeRole | null;
-  special_tag?: SpecialTag;
+  show_id?: number;
+  season?: number;
+  number?: number;
+  name: string | null;
+  airdate: string;
+  runtime: number | null;
+  episode_type?: string | null;
+  role_override?: EpisodeRole | null;
+  special_tag?: SpecialTag;
 };
 
 export type NewEpisodeInput = {
-  show_id: number;
-  season: number;
-  number: number;
-  name: string | null;
-  airdate: string;
-  runtime: number | null;
-  episode_type: string | null;
-  special_tag: SpecialTag;
+  show_id: number;
+  season: number;
+  number: number;
+  name: string | null;
+  airdate: string;
+  runtime: number | null;
+  episode_type: string | null;
+  special_tag: SpecialTag;
 };
 
 export async function fetchAllProfiles(): Promise<Profile[]> {
-  const { data, error } = await supabase.from('profiles').select('*').order('created_at', { ascending: false });
-  if (error) throw new Error(error.message);
-  return (data ?? []) as Profile[];
+  const { data, error } = await supabase.from('profiles').select('*').order('created_at', { ascending: false });
+  if (error) throw new Error(error.message);
+  return (data ?? []) as Profile[];
 }
 
 export async function deleteUserAccount(userId: string): Promise<void> {
-  const { error } = await supabase.rpc('admin_delete_user', { target: userId });
-  if (error) throw new Error(error.message);
+  const { error } = await supabase.rpc('admin_delete_user', { target: userId });
+  if (error) throw new Error(error.message);
 }
 
 export async function fetchSuggestions(): Promise<Suggestion[]> {
-  const { data, error } = await supabase.from('suggestions').select('*').order('created_at', { ascending: false });
-  if (error) throw new Error(error.message);
-  return (data ?? []) as Suggestion[];
+  const { data, error } = await supabase.from('suggestions').select('*').order('created_at', { ascending: false });
+  if (error) throw new Error(error.message);
+  return (data ?? []) as Suggestion[];
 }
 
 export async function setSuggestionStatus(id: number, status: SuggestionStatus): Promise<void> {
-  const { error } = await supabase.from('suggestions').update({ status }).eq('id', id);
-  if (error) throw new Error(error.message);
+  const { error } = await supabase.from('suggestions').update({ status }).eq('id', id);
+  if (error) throw new Error(error.message);
 }
 
 export async function deleteSuggestion(id: number): Promise<void> {
-  const { error } = await supabase.from('suggestions').delete().eq('id', id);
-  if (error) throw new Error(error.message);
+  const { error } = await supabase.from('suggestions').delete().eq('id', id);
+  if (error) throw new Error(error.message);
 }
 
-export async function updateShow(id: number, patch: any): Promise<ShowListItem> {
-  // Limpiamos los campos opcionales que puedan no existir en la base de datos para evitar errores al guardar
+export async function updateShow(id: number, patch: Record<string, any>): Promise<ShowListItem> {
   const cleanPatch = { ...patch };
   delete cleanPatch.show_type;
   delete cleanPatch.franchise;
@@ -87,51 +86,52 @@ export async function updateShow(id: number, patch: any): Promise<ShowListItem> 
     .eq('id', id)
     .select('id, tvmaze_id, title, poster_url, synopsis_es, genres, tv_status, premiered, rating, imdb_id, network_name, us_platforms, es_platforms')
     .single();
-    
+
   if (error) throw new Error(error.message);
   return data as ShowListItem;
 }
 
 export async function deleteShow(id: number): Promise<void> {
-  const { error } = await supabase.from('shows').delete().eq('id', id);
-  if (error) throw new Error(error.message);
+  const { error } = await supabase.from('shows').delete().eq('id', id);
+  if (error) throw new Error(error.message);
 }
 
-export async function addShow(showData: {
-  tvmaze_id?: number | null;
-  tmdb_id?: number | null;
-  title: string;
-  tv_type?: string;
-  synopsis_es?: string | null;
-  us_platforms?: string[];
-  es_platforms?: string[];
-}) {
-  let extraData: any = {};
-  let episodesToInsert: any[] = [];
+export async function addShow(showData: Record<string, any>) {
+  const { tmdb_id, episodes, ...safeShowData } = showData;
+  let extraData: Record<string, any> = {};
+  let episodesToInsert: any[] = Array.isArray(episodes) ? episodes : [];
 
-  // Si se proporciona un ID de TVMaze, traemos toda su información y episodios al instante
-  if (showData.tvmaze_id) {
+  const hasPreloadedDetails =
+    Boolean(safeShowData.poster_url) ||
+    Boolean(safeShowData.synopsis_es) ||
+    Boolean(safeShowData.network_name) ||
+    episodesToInsert.length > 0;
+
+  if (safeShowData.tvmaze_id && !hasPreloadedDetails) {
     try {
-      const res = await fetch(`https://api.tvmaze.com/shows/${showData.tvmaze_id}?embed[]=episodes&embed[]=cast`);
+      const res = await fetch(`https://api.tvmaze.com/shows/${safeShowData.tvmaze_id}?embed[]=episodes&embed[]=cast`);
       if (res.ok) {
         const data = await res.json();
         const networkName = data.network?.name ?? data.webChannel?.name ?? null;
-        
+
         extraData = {
-          title: data.name || showData.title,
-          synopsis_es: data.summary ? data.summary.replace(/<[^>]*>/g, '').trim() : null,
+          title: data.name || safeShowData.title,
+          synopsis_es: data.summary ? String(data.summary).replace(/<[^>]*>/g, '').trim() : null,
           poster_url: data.image?.original ?? data.image?.medium ?? null,
           rating: data.rating?.average ?? null,
           tv_status: data.status ?? null,
           premiered: data.premiered ?? null,
-          genres: data.genres?.join(', ') || null,
+          genres: Array.isArray(data.genres) ? data.genres.join(', ') : null,
           network_name: networkName,
           runtime: data.averageRuntime ?? data.runtime ?? null,
-          characters: (data._embedded?.cast ?? []).slice(0, 12).map((c: any) => ({
-            actor: c.person?.name,
-            character: c.character?.name,
-            image: c.character?.image?.medium
-          })).filter((c: any) => c.actor),
+          characters: (data._embedded?.cast ?? [])
+            .slice(0, 12)
+            .map((c: any) => ({
+              actor: c.person?.name,
+              character: c.character?.name,
+              image: c.character?.image?.medium ?? '',
+            }))
+            .filter((c: any) => c.actor),
         };
 
         const rawEpisodes = data._embedded?.episodes ?? [];
@@ -144,92 +144,133 @@ export async function addShow(showData: {
             name: e.name,
             airdate: e.airdate,
             runtime: e.runtime,
-            episode_type: e.type,
+            episode_type: e.type ?? 'regular',
           }));
       }
     } catch (err) {
-      console.error("Error al obtener datos externos al añadir:", err);
+      console.error('Error al obtener datos externos al añadir:', err);
     }
   }
 
-  // Extraemos y filtramos tmdb_id y cualquier campo que no deba ir directo a la tabla principal
-  const { tmdb_id, ...safeShowData } = showData;
+  const payload = {
+    ...safeShowData,
+    ...extraData,
+    tv_type: safeShowData.tv_type ?? 'scripted',
+    tv_synced_at: new Date().toISOString(),
+  };
 
-  const { data, error } = await supabase
-    .from('shows')
-    .insert([{
-      ...safeShowData,
-      ...extraData,
-      tv_type: 'scripted',
-      tv_synced_at: new Date().toISOString(),
-    }])
-    .select()
-    .single();
+  let savedShow: any = null;
 
-  if (error) throw new Error(error.message);
+  if (payload.tvmaze_id) {
+    const { data: existing, error: lookupError } = await supabase
+      .from('shows')
+      .select('*')
+      .eq('tvmaze_id', payload.tvmaze_id)
+      .maybeSingle();
 
-  // Guardar los episodios asociados si se obtuvieron
-  if (episodesToInsert.length > 0 && data?.id) {
-    const episodesWithShowId = episodesToInsert.map(e => ({ ...e, show_id: data.id }));
-    await supabase.from('episodes').upsert(episodesWithShowId, { onConflict: 'tvmaze_episode_id' });
+    if (lookupError) throw new Error(lookupError.message);
+
+    if (existing) {
+      const { data: updated, error: updateError } = await supabase
+        .from('shows')
+        .update(payload)
+        .eq('id', existing.id)
+        .select()
+        .single();
+
+      if (updateError) throw new Error(updateError.message);
+      savedShow = updated;
+    }
   }
 
-  return data;
+  if (!savedShow) {
+    const { data, error } = await supabase
+      .from('shows')
+      .insert([payload])
+      .select()
+      .single();
+
+    if (error) throw new Error(error.message);
+    savedShow = data;
+  }
+
+  if (episodesToInsert.length > 0 && savedShow?.id) {
+    const episodesWithShowId = episodesToInsert.map((e: any) => ({
+      tvmaze_episode_id: e.tvmaze_episode_id,
+      show_id: savedShow.id,
+      season: e.season,
+      number: e.number,
+      name: e.name,
+      airdate: e.airdate,
+      runtime: e.runtime ?? null,
+      episode_type: e.episode_type ?? 'regular',
+    }));
+
+    for (let i = 0; i < episodesWithShowId.length; i += 100) {
+      const batch = episodesWithShowId.slice(i, i + 100);
+      const { error: epError } = await supabase
+        .from('episodes')
+        .upsert(batch, { onConflict: 'tvmaze_episode_id' });
+      if (epError) throw new Error(epError.message);
+    }
+  }
+
+  return savedShow;
 }
 
 export async function fetchEpisodesForAdmin(showId: number): Promise<Episode[]> {
-  const { data, error } = await supabase
-    .from('episodes')
-    .select('tvmaze_episode_id, show_id, season, number, name, airdate, runtime, episode_type, role_override, special_tag')
-    .eq('show_id', showId)
-    .order('season', { ascending: true })
-    .order('number', { ascending: true });
-  if (error) throw new Error(error.message);
-  return (data ?? []) as Episode[];
+  const { data, error } = await supabase
+    .from('episodes')
+    .select('tvmaze_episode_id, show_id, season, number, name, airdate, runtime, episode_type, role_override, special_tag')
+    .eq('show_id', showId)
+    .order('season', { ascending: true })
+    .order('number', { ascending: true });
+  if (error) throw new Error(error.message);
+  return (data ?? []) as Episode[];
 }
 
 export async function updateEpisode(episodeId: number, patch: EpisodePatch): Promise<void> {
-  const { data, error } = await supabase
-    .from('episodes')
-    .update(patch)
-    .eq('tvmaze_episode_id', episodeId)
-    .select('tvmaze_episode_id');
-  if (error) throw new Error(error.message);
-  if (!data?.length) throw new Error('No se actualizó ningún episodio.');
+  const { data, error } = await supabase
+    .from('episodes')
+    .update(patch)
+    .eq('tvmaze_episode_id', episodeId)
+    .select('tvmaze_episode_id');
+  if (error) throw new Error(error.message);
+  if (!data?.length) throw new Error('No se actualizó ningún episodio.');
 }
 
 export async function addEpisode(input: NewEpisodeInput): Promise<number> {
-  const { data, error } = await supabase.rpc('admin_add_episode', {
-    p_show_id: input.show_id,
-    p_season: input.season,
-    p_number: input.number,
-    p_name: input.name,
-    p_airdate: input.airdate,
-    p_runtime: input.runtime,
-    p_episode_type: input.episode_type,
-  });
-  if (error) throw new Error(error.message);
-  return data as number;
+  const { data, error } = await supabase.rpc('admin_add_episode', {
+    p_show_id: input.show_id,
+    p_season: input.season,
+    p_number: input.number,
+    p_name: input.name,
+    p_airdate: input.airdate,
+    p_runtime: input.runtime,
+    p_episode_type: input.episode_type,
+  });
+  if (error) throw new Error(error.message);
+  return data as number;
 }
 
 export async function deleteEpisode(episodeId: number): Promise<void> {
-  const { error } = await supabase.from('episodes').delete().eq('tvmaze_episode_id', episodeId);
-  if (error) throw new Error(error.message);
+  const { error } = await supabase.from('episodes').delete().eq('tvmaze_episode_id', episodeId);
+  if (error) throw new Error(error.message);
 }
 
 export type AppSetting = { key: string; value: string };
 
 export async function fetchAppSettings(): Promise<Record<string, string>> {
-  const { data, error } = await supabase.from('app_settings').select('key, value');
-  if (error) throw new Error(error.message);
-  return Object.fromEntries((data as AppSetting[] ?? []).map((row) => [row.key, row.value]));
+  const { data, error } = await supabase.from('app_settings').select('key, value');
+  if (error) throw new Error(error.message);
+  return Object.fromEntries((data as AppSetting[] ?? []).map((row) => [row.key, row.value]));
 }
 
 export async function upsertAppSetting(key: string, value: string): Promise<void> {
-  const { error } = await supabase
-    .from('app_settings')
-    .upsert({ key, value, updated_at: new Date().toISOString() }, { onConflict: 'key' });
-  if (error) throw new Error(error.message);
+  const { error } = await supabase
+    .from('app_settings')
+    .upsert({ key, value, updated_at: new Date().toISOString() }, { onConflict: 'key' });
+  if (error) throw new Error(error.message);
 }
 
 export async function triggerCatalogSync(): Promise<void> {
