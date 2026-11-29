@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Star, Tv } from 'lucide-react';
 import ListToggle from '@/components/ListToggle';
+import { extractShowExtras } from '@/lib/format';
 import type { ShowListItem } from '@/lib/types';
 
 type ShowCardProps = {
@@ -40,9 +41,10 @@ export default function ShowCard({ show, onOpen, onRequireLogin }: ShowCardProps
     }
   }, [show.id]);
 
-  const rawShowType = show.show_type ?? customData.show_type;
+  const extracted = extractShowExtras(show.synopsis_es);
+  const rawShowType = extracted.showType ?? show.show_type ?? customData.show_type;
   const showType = rawShowType ? (showTypeLabels[rawShowType] ?? rawShowType) : null;
-  const franchise = show.franchise ?? customData.franchise;
+  const franchise = extracted.franchise ?? show.franchise ?? customData.franchise;
 
   const genresText = show.genres ?? 'Sin género';
   const subtitleText = [genresText, showType, franchise].filter(Boolean).join(' · ');
