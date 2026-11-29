@@ -9,7 +9,7 @@ import { ErrorState, LoadingState } from '@/components/PageStates';
 import { useAuth } from '@/context/AuthContext';
 import { useAsyncData } from '@/hooks/useAsyncData';
 import { fetchEpisodes, fetchShow } from '@/lib/catalog';
-import { formatDate, formatPlatforms, statusLabel } from '@/lib/format';
+import { formatDate, formatPlatforms, parseSynopsisAndMeta, statusLabel } from '@/lib/format';
 
 type ShowDetailModalProps = {
   showId: number;
@@ -17,7 +17,6 @@ type ShowDetailModalProps = {
   onRequireLogin: () => void;
 };
 
-// Traducción limpia para el tipo de serie
 const showTypeLabels: Record<string, string> = {
   SpinOff: 'Spin-off',
   Reboot: 'Reboot',
@@ -41,11 +40,17 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin }: Sho
   const show = detail.data?.show ?? null;
   const status = statusLabel(show?.tv_status ?? null);
 
-  // Leemos de forma segura los datos personalizados guardados localmente para esta serie
   const savedCustom = typeof window !== 'undefined' ? JSON.parse(localStorage.getItem(`show_custom_${showId}`) || '{}') : {};
-  const rawShowType = savedCustom.show_type ?? (show as any)?.show_type;
-  const showType = rawShowType ? (showTypeLabels[rawShowType] ?? rawShowType) : null;
-  const franchise = savedCustom.franchise ?? (show as any)?.franchise;
+  const { cleanSynopsis, showType: metaShowType, franchise: metaFranchise } = parseSynopsisAndMeta(
+    show?.synopsis_es,
+    {
+      show_type: savedCustom.show_type ?? (show as any)?.show_type ?? null,
+      franchise: savedCustom.franchise ?? (show as any)?.franchise ?? null,
+    },
+  );
+
+  const showType = metaShowType ? (showTypeLabels[metaShowType] ?? metaShowType) : null;
+  const franchise = metaFranchise && metaFranchise.trim() !== '' ? metaFranchise.trim() : null;
 
   return (
     <Modal title={editing ? 'Editar serie' : (show?.title ?? 'Serie')} onClose={onClose} maxWidth="max-w-4xl">
@@ -78,16 +83,14 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin }: Sho
 
             <div className="flex-1 space-y-4">
               <div className="space-y-2">
-                {/* Título, Estado y Miniserie arriba */}
                 <div className="flex flex-wrap items-center gap-3">
                   <h2 className="text-2xl font-black tracking-tight text-slate-900 dark:text-white sm:text-3xl">{show.title}</h2>
                   <span className={`rounded-lg px-2.5 py-1 text-xs font-bold ${status.className}`}>{status.label}</span>
-                  {show.is_miniseries && (
+                  {(show as any).is_miniseries && (
                     <span className="rounded-lg bg-pastel-gold px-2.5 py-1 text-xs font-bold text-amber-800">Miniserie</span>
                   )}
                 </div>
 
-                {/* Fila 1: Estreno · Cadena · Duración */}
                 <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-500 dark:text-slate-400">
                   <span><span className="font-semibold text-slate-700 dark:text-slate-300">Estreno:</span> {formatDate(show.premiered)}</span>
                   <span aria-hidden="true">·</span>
@@ -96,10 +99,9 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin }: Sho
                   <span><span className="font-semibold text-slate-700 dark:text-slate-300">Duración Media:</span> {show.runtime ? `${show.runtime} min` : 'Sin datos'}</span>
                 </p>
 
-                {/* Fila 2: Género · Tipo de serie · Franquicia/Serie Madre */}
                 <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-500 dark:text-slate-400">
                   <span><span className="font-semibold text-slate-700 dark:text-slate-300">Género:</span> {show.genres ?? 'Sin datos'}</span>
-                  
+
                   {showType && (
                     <>
                       <span aria-hidden="true">·</span>
@@ -107,7 +109,7 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin }: Sho
                     </>
                   )}
 
-                  {franchise && franchise.trim() !== '' && (
+                  {franchise && (
                     <>
                       <span aria-hidden="true">·</span>
                       <span><span className="font-semibold text-slate-700 dark:text-slate-300">Franquicia:</span> {franchise}</span>
@@ -116,7 +118,6 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin }: Sho
                 </p>
               </div>
 
-              {/* Plataformas */}
               <div className="flex flex-col divide-y divide-slate-200 rounded-xl bg-slate-50 text-sm sm:flex-row sm:divide-x sm:divide-y-0 dark:divide-slate-700 dark:bg-slate-800/80">
                 <p className="flex-1 px-4 py-2.5">
                   <span className="font-semibold text-slate-600 dark:text-slate-300">Ver en EE.UU:</span>{' '}
@@ -180,14 +181,14 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin }: Sho
               <h3 className="sr-only">Información</h3>
               <div className="space-y-2">
                 <h4 className="text-sm font-semibold text-slate-900 dark:text-white">Sinopsis</h4>
-                <p className="text-sm leading-relaxed text-slate-700 dark:text-slate-300">{show.synopsis_es ?? 'Sin sinopsis disponible.'}</p>
+                <p className="text-sm leading-relaxed text-slate-700 dark:text-slate-300">{cleanSynopsis ?? 'Sin sinopsis disponible.'}</p>
               </div>
               {show.characters && show.characters.length > 0 && (
                 <div className="space-y-2">
                   <h4 className="text-sm font-semibold text-slate-900 dark:text-white">Reparto Principal</h4>
                   <ul className="grid grid-cols-2 gap-2">
                     {show.characters.slice(0, 8).map((member) => (
-                      <li key={`member.actor-{member.character}`} className="flex items-center gap-2.5 rounded-xl bg-pastel-cream p-2 dark:bg-slate-800">
+                      <li key={`${member.actor}-${member.character}`} className="flex items-center gap-2.5 rounded-xl bg-pastel-cream p-2 dark:bg-slate-800">
                         <img src={member.image} alt={member.character} loading="lazy" className="h-10 w-10 shrink-0 rounded-full object-cover" />
                         <div className="min-w-0">
                           <p className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">{member.character}</p>
