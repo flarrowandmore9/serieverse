@@ -68,3 +68,56 @@ export function parsePlatformInput(value: string): string[] {
     .map((item) => item.trim())
     .filter((item) => item.length > 0);
 }
+
+export type ShowMeta = {
+  show_type?: string | null;
+  franchise?: string | null;
+};
+
+const META_REGEX = /\n?\[\[sv_meta:([^\]]+)\]\]\s*$/i;
+
+export function parseSynopsisAndMeta(
+  synopsisEs: string | null | undefined,
+  fallback?: ShowMeta,
+): { cleanSynopsis: string | null; showType: string | null; franchise: string | null } {
+  const raw = synopsisEs ?? '';
+  const match = raw.match(META_REGEX);
+  const cleanSynopsis = (match ? raw.replace(META_REGEX, '') : raw).trim() || null;
+
+  let parsedType: string | null = null;
+  let parsedFranchise: string | null = null;
+
+  if (match?.[1]) {
+    for (const part of match[1].split('|')) {
+      const [k, ...rest] = part.split('=');
+      const val = decodeURIComponent(rest.join('=').trim());
+      if (!val) continue;
+      if (k.trim() === 'show_type') parsedType = val;
+      if (k.trim() === 'franchise') parsedFranchise = val;
+    }
+  }
+
+  return {
+    cleanSynopsis,
+    showType: parsedType ?? fallback?.show_type ?? null,
+    franchise: parsedFranchise ?? fallback?.franchise ?? null,
+  };
+}
+
+export function attachMetaToSynopsis(
+  synopsisEs: string | null | undefined,
+  meta: ShowMeta,
+): string | null {
+  const { cleanSynopsis } = parseSynopsisAndMeta(synopsisEs);
+  const parts: string[] = [];
+  if (meta.show_type && meta.show_type.trim()) {
+    parts.push(`show_type=${encodeURIComponent(meta.show_type.trim())}`);
+  }
+  if (meta.franchise && meta.franchise.trim()) {
+    parts.push(`franchise=${encodeURIComponent(meta.franchise.trim())}`);
+  }
+
+  if (parts.length === 0) return cleanSynopsis;
+  const tag = `[[sv_meta:${parts.join('|')}]]`;
+  return cleanSynopsis ? `${cleanSynopsis}\n${tag}` : tag;
+}
