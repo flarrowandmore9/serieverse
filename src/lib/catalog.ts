@@ -85,15 +85,27 @@ export async function fetchEpisodes(showId: number): Promise<Episode[]> {
   return [];
 }
 
-export async function fetchShowsForPlatform(platforms: string[], scope: 'us' | 'es'): Promise<ShowListItem[]> {
+export async function fetchShowsForPlatform(
+  platforms: string[],
+  scope: 'us' | 'es',
+  category: 'networks' | 'platforms' = 'platforms',
+): Promise<ShowListItem[]> {
   if (!platforms || platforms.length === 0) return [];
 
-  const loweredTargets = platforms
-    .flatMap((n) => n.split(','))
-    .map((n) => n.trim().toLowerCase())
-    .filter(Boolean);
+  const normalizedTargets = new Set<string>();
+  const rawTargets: string[] = [];
 
-  if (loweredTargets.length === 0) return [];
+  for (const item of platforms) {
+    for (const part of item.split(',')) {
+      const cleaned = part.trim();
+      if (!cleaned) continue;
+      rawTargets.push(cleaned.toLowerCase());
+      const norm = normalizePlatformOrNetwork(cleaned);
+      if (norm) normalizedTargets.add(norm.toLowerCase());
+    }
+  }
+
+  if (rawTargets.length === 0) return [];
 
   const { data, error } = await supabase
     .from('shows')
@@ -104,22 +116,36 @@ export async function fetchShowsForPlatform(platforms: string[], scope: 'us' | '
 
   const allShows = (data ?? []) as ShowListItem[];
 
+  const matchesValue = (rawVal: string | null | undefined): boolean => {
+    if (!rawVal) return false;
+    const valLower = rawVal.trim().toLowerCase();
+    if (!valLower) return false;
+    const normVal = (normalizePlatformOrNetwork(rawVal) ?? rawVal).trim().toLowerCase();
+
+    if (normalizedTargets.has(normVal)) return true;
+    return rawTargets.some(
+      (target) =>
+        valLower === target ||
+        valLower.includes(target) ||
+        normVal === target ||
+        normVal.includes(target),
+    );
+  };
+
   return allShows.filter((show) => {
-    const net = (show.network_name ?? '').toLowerCase();
     const regionPlatforms =
       scope === 'es'
         ? (Array.isArray(show.es_platforms) ? show.es_platforms : [])
         : (Array.isArray(show.us_platforms) ? show.us_platforms : []);
 
-    const matchesNetwork = loweredTargets.some(
-      (target) => net === target || net.includes(target),
-    );
-    const matchesRegionPlatform = regionPlatforms.some((plat) => {
-      const p = String(plat ?? '').toLowerCase();
-      return loweredTargets.some((target) => p === target || p.includes(target));
-    });
+    const matchesPlatformList = regionPlatforms.some((plat) => matchesValue(plat));
+    const matchesNet = matchesValue(show.network_name);
 
-    return matchesNetwork || matchesRegionPlatform;
+    if (category === 'networks') {
+      return matchesNet;
+    }
+
+    return matchesPlatformList;
   });
 }
 
