@@ -1,18 +1,19 @@
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
-import { normalizeList, normalizePlatformOrNetwork } from '../../../src/lib/platforms.ts';
+import { normalizeList, normalizePlatformOrNetwork } from "../../../src/lib/platforms.ts";
 
 const TMDB_PROVIDER_MAP: Record<number, string> = {
-  8: 'Netflix',
-  119: 'Prime Video',
-  337: 'Disney+',
-  350: 'Apple TV',
-  531: 'Paramount+',
-  1773: 'SkyShowtime',
-  149: 'Movistar Plus+',
-  63: 'Filmin',
-  384: 'HBO Max',
-  15: 'Hulu',
-  386: 'Peacock',
+  8: "Netflix",
+  119: "Prime Video",
+  337: "Disney+",
+  350: "Apple TV",
+  531: "Paramount+",
+  1773: "SkyShowtime",
+  149: "Movistar Plus+",
+  63: "Filmin",
+  384: "HBO Max",
+  15: "Hulu",
+  386: "Peacock",
+  528: "AMC+",
 };
 
 export async function fetchTmdbWatchProviders(tmdbId: number, apiKey: string) {
@@ -40,14 +41,14 @@ export async function fetchTmdbWatchProviders(tmdbId: number, apiKey: string) {
   };
 
   return {
-    us: normalizeList(extractRegion('US')),
-    es: normalizeList(extractRegion('ES')),
+    us: normalizeList(extractRegion("US")),
+    es: normalizeList(extractRegion("ES")),
   };
 }
 
 export async function discoverTmdbShowsByRegion(
   apiKey: string,
-  region: 'ES' | 'US',
+  region: "ES" | "US",
   pages = 3,
 ) {
   const collected: any[] = [];
@@ -77,26 +78,81 @@ const REQUEST_SPACING_MS = 550;
 const MAX_PAGES_PER_DISCOVER = 80;
 const BATCH_SIZE = 500;
 
-// Lista ampliada con TODAS tus cadenas y plataformas de EE.UU. y España
-const US_NETWORKS = new Set(
-  [
-    "The CW", "ABC", "NBC", "CBS", "FOX", "AMC", "FX", "Starz", "Freeform", "Showtime",
-    "Netflix", "Prime Video", "Amazon", "HBO", "HBO Max", "Max", "Warner Bros.", "Disney+", 
-    "Disney", "Marvel", "Star Wars", "Hulu", "Apple TV", "Apple TV+", "Paramount", 
-    "Paramount+", "Paramount Network", "Peacock", "Universal", "Epix", "MGM+",
-  ].map((name) => name.toLowerCase()),
-);
+// Solo series de televisión y series documentales (nunca películas)
+const ALLOWED_TV_SHOW_TYPES = new Set(["scripted", "animation", "documentary"]);
 
-const ES_NETWORKS = new Set(
-  [
-    "RTVE", "TVE", "La 1", "La 2", "Antena 3", "A3Series", "Cuatro", "Telecinco", "La Sexta", "AXN", "FOX",
-    "RTVE Play", "Atresmedia", "Atresplayer", "Atresplayer Premium", "Atresplayer Originals", "Atresmedia Televisión", 
-    "Mediaset", "Movistar+", "Movistar Plus+", "Movistar Plus", "Movistar", "SkyShowtime", "Filmin", 
-    "HBO España", "HBO Max España", "Disney+ España", "Amazon Prime Video España",
-  ].map((name) => name.toLowerCase()),
-);
+const US_NETWORKS_AND_PLATFORMS = [
+  "The CW",
+  "CW",
+  "ABC",
+  "NBC",
+  "CBS",
+  "FOX",
+  "AMC",
+  "AMC+",
+  "FX",
+  "FX Networks",
+  "FXX",
+  "Starz",
+  "Freeform",
+  "Showtime",
+  "Netflix",
+  "Prime Video",
+  "Amazon Prime Video",
+  "Amazon",
+  "HBO",
+  "HBO Max",
+  "Max",
+  "Warner Bros.",
+  "Disney+",
+  "Disney",
+  "Marvel",
+  "Star Wars",
+  "Hulu",
+  "Apple TV",
+  "Apple TV+",
+  "Paramount",
+  "Paramount+",
+  "Paramount Plus",
+  "Paramount Network",
+  "Peacock",
+  "Universal",
+  "Epix",
+  "MGM+",
+];
 
-const SERIES_TYPES = new Set(["scripted", "animation"]);
+const ES_NETWORKS_AND_PLATFORMS = [
+  "RTVE",
+  "TVE",
+  "La 1",
+  "La 2",
+  "Antena 3",
+  "A3Series",
+  "Cuatro",
+  "Telecinco",
+  "La Sexta",
+  "AXN",
+  "FOX",
+  "FOX España",
+  "FOX (España)",
+  "RTVE Play",
+  "Atresmedia",
+  "Atresplayer",
+  "Atresplayer Premium",
+  "Atresplayer Originals",
+  "Atresmedia Televisión",
+  "Mediaset",
+  "Movistar+",
+  "Movistar Plus+",
+  "Movistar Plus",
+  "Movistar",
+  "SkyShowtime",
+  "Filmin",
+  "HBO España",
+  "HBO Max España",
+  "Disney+ España",
+  "Amazon Prime Video España",
+];
 
 type CastMember = {
   person: { name: string; image: { medium?: string } | null } | null;
@@ -131,11 +187,11 @@ type TvmazeShow = {
   _embedded?: { episodes?: TvmazeEpisode[]; cast?: CastMember[] };
 };
 
-type ShowRow = { 
-  id: number; 
-  tvmaze_id: number | null; 
-  tmdb_id: number | null; 
-  title: string 
+type ShowRow = {
+  id: number;
+  tvmaze_id: number | null;
+  tmdb_id: number | null;
+  title: string;
 };
 
 function json(body: unknown, status = 200) {
@@ -172,11 +228,19 @@ async function fetchTmdb(path: string, apiKey: string): Promise<any | null> {
 
 function stripHtml(html: string | null): string | null {
   if (!html) return null;
-  return html.replace(/<[^>]*>/g, "").replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/&quot;/g, '"').trim();
+  return html
+    .replace(/<[^>]*>/g, "")
+    .replace(/&amp;/g, "&")
+    .replace(/&#39;/g, "'")
+    .replace(/&quot;/g, '"')
+    .trim();
 }
 
 function medianRuntime(episodes: TvmazeEpisode[]): number | null {
-  const runtimes = episodes.map((e) => e.runtime).filter((r): r is number => typeof r === "number" && r > 0).sort((a, b) => a - b);
+  const runtimes = episodes
+    .map((e) => e.runtime)
+    .filter((r): r is number => typeof r === "number" && r > 0)
+    .sort((a, b) => a - b);
   if (runtimes.length === 0) return null;
   return runtimes[Math.floor(runtimes.length / 2)];
 }
@@ -192,21 +256,70 @@ function toCharacters(cast: CastMember[] | undefined) {
     }));
 }
 
-function platformFields(networkName: string | null) {
-  const key = networkName?.toLowerCase() ?? "";
+function matchesAnyTarget(value: string | null | undefined, targets: string[]): boolean {
+  if (!value) return false;
+  const low = value.trim().toLowerCase();
+  if (!low) return false;
+  const norm = (normalizePlatformOrNetwork(value) ?? value).trim().toLowerCase();
+  return targets.some((t) => {
+    const targetLow = t.toLowerCase();
+    return low === targetLow || norm === targetLow || low.includes(targetLow) || norm.includes(targetLow);
+  });
+}
+
+function buildPlatformFields(
+  networkName: string | null,
+  extraUs: string[] = [],
+  extraEs: string[] = [],
+) {
+  const usSet = new Set<string>(normalizeList(extraUs));
+  const esSet = new Set<string>(normalizeList(extraEs));
+
+  if (networkName) {
+    const normalizedNet = normalizePlatformOrNetwork(networkName) ?? networkName.trim();
+    if (matchesAnyTarget(networkName, US_NETWORKS_AND_PLATFORMS)) {
+      usSet.add(normalizedNet);
+    }
+    if (matchesAnyTarget(networkName, ES_NETWORKS_AND_PLATFORMS)) {
+      esSet.add(normalizedNet);
+    }
+  }
+
   return {
-    us_platforms: networkName !== null && US_NETWORKS.has(key) ? [networkName] : [],
-    es_platforms: networkName !== null && ES_NETWORKS.has(key) ? [networkName] : [],
+    us_platforms: Array.from(usSet),
+    es_platforms: Array.from(esSet),
   };
 }
 
-function isNamedNetwork(show: TvmazeShow): boolean {
-  const name = show.network?.name ?? show.webChannel?.name ?? null;
-  if (!name) return false;
-  const key = name.toLowerCase();
-  const allNetworks = [...US_NETWORKS, ...ES_NETWORKS];
-  // Coincidencia flexible: detecta la plataforma aunque TVMaze devuelva variantes en el nombre
-  return allNetworks.some((net) => key.includes(net) || net.includes(key));
+function isAllowedTvShow(tvmazeShow: TvmazeShow | null, tmdbData: any | null): boolean {
+  // Si viene de TMDB /tv/{id}, las series de TV tienen "name" y "first_air_date" (nunca "title" de película)
+  if (tmdbData && tmdbData.title && !tmdbData.name) {
+    return false;
+  }
+
+  const rawType = (tvmazeShow?.type ?? "").trim().toLowerCase();
+  if (rawType) {
+    return ALLOWED_TV_SHOW_TYPES.has(rawType);
+  }
+
+  // Si es solo de TMDB TV, comprobar que no sea documental de cine ni película
+  if (tmdbData && Array.isArray(tmdbData.genres)) {
+    const genreNames = tmdbData.genres.map((g: any) => String(g?.name ?? "").toLowerCase());
+    if (genreNames.includes("movie") || genreNames.includes("película")) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+function isTargetNetworkOrChannel(show: TvmazeShow): boolean {
+  const channelName = show.network?.name ?? show.webChannel?.name ?? null;
+  if (!channelName) return false;
+  return (
+    matchesAnyTarget(channelName, US_NETWORKS_AND_PLATFORMS) ||
+    matchesAnyTarget(channelName, ES_NETWORKS_AND_PLATFORMS)
+  );
 }
 
 async function syncShow(supabase: ReturnType<typeof createClient>, show: ShowRow, tmdbApiKey: string): Promise<void> {
@@ -224,7 +337,9 @@ async function syncShow(supabase: ReturnType<typeof createClient>, show: ShowRow
     }
   } else if (show.title) {
     try {
-      const searchRes = await fetchTvmaze(`/singlesearch/shows?q=${encodeURIComponent(show.title)}&embed[]=episodes&embed[]=cast`);
+      const searchRes = await fetchTvmaze(
+        `/singlesearch/shows?q=${encodeURIComponent(show.title)}&embed[]=episodes&embed[]=cast`,
+      );
       if (searchRes.ok) {
         tvmazeData = (await searchRes.json()) as TvmazeShow;
         if (tvmazeData?.id) {
@@ -239,30 +354,49 @@ async function syncShow(supabase: ReturnType<typeof createClient>, show: ShowRow
 
   if (!tmdbId && (show.title || tvmazeData?.name)) {
     const searchTitle = show.title || tvmazeData?.name;
-    const searchRes = await fetchTmdb(`/search/tv?query=${encodeURIComponent(searchTitle)}`, tmdbApiKey);
+    const searchRes = await fetchTmdb(`/search/tv?query=${encodeURIComponent(searchTitle!)}`, tmdbApiKey);
     if (searchRes?.results?.[0]) {
       tmdbId = searchRes.results[0].id;
     }
   }
 
+  let providers = { us: [] as string[], es: [] as string[] };
   if (tmdbId) {
     tmdbData = await fetchTmdb(`/tv/${tmdbId}`, tmdbApiKey);
+    if (tmdbApiKey) {
+      providers = await fetchTmdbWatchProviders(tmdbId, tmdbApiKey);
+    }
   }
 
-  const networkName = tmdbData?.networks?.[0]?.name ?? tvmazeData?.network?.name ?? tvmazeData?.webChannel?.name ?? null;
-  const platforms = platformFields(networkName);
+  // Si detectamos que no es serie de TV ni serie documental, no lo sobreescribimos como serie válida
+  if (!isAllowedTvShow(tvmazeData, tmdbData)) {
+    return;
+  }
 
-  const posterUrl = tmdbData?.poster_path 
-    ? `https://image.tmdb.org/t/p/original${tmdbData.poster_path}` 
+  const networkName =
+    tmdbData?.networks?.[0]?.name ??
+    tvmazeData?.network?.name ??
+    tvmazeData?.webChannel?.name ??
+    null;
+
+  const platforms = buildPlatformFields(networkName, providers.us, providers.es);
+
+  const posterUrl = tmdbData?.poster_path
+    ? `https://image.tmdb.org/t/p/original${tmdbData.poster_path}`
     : (tvmazeData?.image?.original ?? tvmazeData?.image?.medium ?? null);
 
   const synopsis = tmdbData?.overview || stripHtml(tvmazeData?.summary) || null;
   const rating = tmdbData?.vote_average ?? tvmazeData?.rating?.average ?? null;
   const runtime = medianRuntime(episodesData) ?? tvmazeData?.averageRuntime ?? tvmazeData?.runtime ?? null;
-  const genres = tmdbData?.genres ? tmdbData.genres.map((g: any) => g.name).join(", ") : ((tvmazeData?.genres ?? []).join(", ") || null);
+  const genres = tmdbData?.genres
+    ? tmdbData.genres.map((g: any) => g.name).join(", ")
+    : ((tvmazeData?.genres ?? []).join(", ") || null);
+
+  const normalizedTvType = (tvmazeData?.type ?? "scripted").trim().toLowerCase();
+  const safeTvType = ALLOWED_TV_SHOW_TYPES.has(normalizedTvType) ? normalizedTvType : "scripted";
 
   const updatePayload: any = {
-    tv_type: "scripted", // Forzamos minúscula para que nunca desaparezca del catálogo
+    tv_type: safeTvType,
     ...platforms,
     tv_status: tmdbData?.status ?? tvmazeData?.status,
     premiered: tmdbData?.first_air_date ?? tvmazeData?.premiered,
@@ -312,7 +446,12 @@ async function syncShow(supabase: ReturnType<typeof createClient>, show: ShowRow
   }
 }
 
-async function discover(supabase: ReturnType<typeof createClient>, fromPage: number, toPage: number, _tmdbApiKey: string) {
+async function discover(
+  supabase: ReturnType<typeof createClient>,
+  fromPage: number,
+  toPage: number,
+  _tmdbApiKey: string,
+) {
   const rows: any[] = [];
   let pages = 0;
   let reachedEnd = false;
@@ -325,16 +464,17 @@ async function discover(supabase: ReturnType<typeof createClient>, fromPage: num
     }
     if (!res.ok) throw new Error(`TVMaze ${res.status} en la página ${page}`);
     const shows = (await res.json()) as TvmazeShow[];
-    
+
     for (const show of shows) {
-      if (SERIES_TYPES.has((show.type ?? "").toLowerCase()) && isNamedNetwork(show)) {
-        const networkName = show.network?.name ?? show.webChannel?.name ?? null;
+      const showType = (show.type ?? "").trim().toLowerCase();
+      if (ALLOWED_TV_SHOW_TYPES.has(showType) && isTargetNetworkOrChannel(show)) {
+        const channelName = show.network?.name ?? show.webChannel?.name ?? null;
         rows.push({
           tvmaze_id: show.id,
           title: show.name,
-          tv_type: "scripted",
-          network_name: networkName,
-          ...platformFields(networkName),
+          tv_type: showType,
+          network_name: channelName,
+          ...buildPlatformFields(channelName),
         });
       }
     }
@@ -355,7 +495,7 @@ async function discover(supabase: ReturnType<typeof createClient>, fromPage: num
 async function syncBatch(supabase: ReturnType<typeof createClient>, tmdbApiKey: string) {
   const started = Date.now();
   const cutoff = new Date(Date.now() - STALE_AFTER_MS).toISOString();
-  
+
   const { data: shows, error } = await supabase
     .from("shows")
     .select("id, tvmaze_id, tmdb_id, title")
@@ -368,7 +508,7 @@ async function syncBatch(supabase: ReturnType<typeof createClient>, tmdbApiKey: 
 
   let synced = 0;
   const failures: string[] = [];
-  
+
   for (const show of (shows ?? []) as ShowRow[]) {
     if (Date.now() - started > TIME_BUDGET_MS) break;
     try {
@@ -402,7 +542,13 @@ Deno.serve(async (req: Request) => {
       }
       const fromPage = Number(body.fromPage);
       const toPage = Number(body.toPage);
-      if (!Number.isInteger(fromPage) || !Number.isInteger(toPage) || fromPage < 0 || toPage < fromPage || toPage - fromPage >= MAX_PAGES_PER_DISCOVER) {
+      if (
+        !Number.isInteger(fromPage) ||
+        !Number.isInteger(toPage) ||
+        fromPage < 0 ||
+        toPage < fromPage ||
+        toPage - fromPage >= MAX_PAGES_PER_DISCOVER
+      ) {
         return json({ error: "Rango de páginas no válido" }, 400);
       }
       return json(await discover(supabase, fromPage, toPage, tmdbApiKey));
