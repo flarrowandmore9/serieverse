@@ -49,11 +49,11 @@ export async function fetchTmdbWatchProviders(tmdbId: number, apiKey: string) {
 export async function discoverTmdbShowsByRegion(
   apiKey: string,
   region: "ES" | "US",
-  pages = 3,
+  pages = 2,
 ) {
   const collected: any[] = [];
   for (let page = 1; page <= pages; page++) {
-    const url = `https://api.themoviedb.org/3/discover/tv?api_key=${apiKey}&language=es-ES&watch_region=${region}&sort_by=popularity.desc&page=${page}`;
+    const url = `https://api.themoviedb.org/3/discover/tv?api_key=${apiKey}&language=es-ES&watch_region=${region}&with_watch_monetization_types=flatrate|free|ads&sort_by=popularity.desc&page=${page}`;
     const res = await fetch(url);
     if (!res.ok) break;
     const data = await res.json();
@@ -78,7 +78,6 @@ const REQUEST_SPACING_MS = 550;
 const MAX_PAGES_PER_DISCOVER = 80;
 const BATCH_SIZE = 500;
 
-// Solo series de televisión y series documentales (nunca películas)
 const ALLOWED_TV_SHOW_TYPES = new Set(["scripted", "animation", "documentary"]);
 
 const US_NETWORKS_AND_PLATFORMS = [
@@ -90,6 +89,7 @@ const US_NETWORKS_AND_PLATFORMS = [
   "FOX",
   "AMC",
   "AMC+",
+  "AMC Plus",
   "FX",
   "FX Networks",
   "FXX",
@@ -135,6 +135,7 @@ const ES_NETWORKS_AND_PLATFORMS = [
   "FOX",
   "FOX España",
   "FOX (España)",
+  "FOX Spain",
   "RTVE Play",
   "Atresmedia",
   "Atresplayer",
@@ -291,26 +292,22 @@ function buildPlatformFields(
   };
 }
 
-function isAllowedTvShow(tvmazeShow: TvmazeShow | null, tmdbData: any | null): boolean {
-  // Si viene de TMDB /tv/{id}, las series de TV tienen "name" y "first_air_date" (nunca "title" de película)
-  if (tmdbData && tmdbData.title && !tmdbData.name) {
-    return false;
+function isLikelyMovieOrNonSeries(tvmazeShow: TvmazeShow | null, tmdbData: any | null): boolean {
+  if (tmdbData) {
+    if (tmdbData.title && !tmdbData.name) return true;
+    if (typeof tmdbData.number_of_seasons === "number" && tmdbData.number_of_seasons < 1) return true;
+    const tmdbType = String(tmdbData.type ?? "").toLowerCase();
+    if (tmdbType === "movie" || tmdbType === "film") return true;
   }
 
-  const rawType = (tvmazeShow?.type ?? "").trim().toLowerCase();
-  if (rawType) {
-    return ALLOWED_TV_SHOW_TYPES.has(rawType);
+  if (tvmazeShow) {
+    const rawType = (tvmazeShow.type ?? "").trim().toLowerCase();
+    if (rawType && !ALLOWED_TV_SHOW_TYPES.has(rawType)) return true;
+    const genresLower = (tvmazeShow.genres ?? []).map((g) => g.toLowerCase());
+    if (genresLower.includes("movie") || genresLower.includes("film")) return true;
   }
 
-  // Si es solo de TMDB TV, comprobar que no sea documental de cine ni película
-  if (tmdbData && Array.isArray(tmdbData.genres)) {
-    const genreNames = tmdbData.genres.map((g: any) => String(g?.name ?? "").toLowerCase());
-    if (genreNames.includes("movie") || genreNames.includes("película")) {
-      return false;
-    }
-  }
-
-  return true;
+  return false;
 }
 
 function isTargetNetworkOrChannel(show: TvmazeShow): boolean {
@@ -320,6 +317,54 @@ function isTargetNetworkOrChannel(show: TvmazeShow): boolean {
     matchesAnyTarget(channelName, US_NETWORKS_AND_PLATFORMS) ||
     matchesAnyTarget(channelName, ES_NETWORKS_AND_PLATFORMS)
   );
+}
+
+async function seedNewTmdbDiscoverShows(supabase: ReturnType<typeof createClient>, tmdbApiKey: string) {
+  if (!tmdbApiKey) return;
+
+  const [esResults, usResults] = await Promise.all([
+    discoverTmdbShowsByRegion(tmdbApiKey, "ES", 2),
+    discoverTmdbShowsByRegion(tmdbApiKey, "US", 2),
+  ]);
+
+  const byTmdbId = new Map<number, any>();
+  for (const item of [...esResults, ...usResults]) {
+    if (item?.id && item?.name && item?.first_air_date) {
+      byTmdbId.set(Number(item.id), item);
+    }
+  }
+
+  if (byTmdbId.size === 0) return;
+
+  const tmdbIds = Array.from(byTmdbId.keys());
+  const { data: existingRows } = await supabase
+    .from("shows")
+    .select("tmdb_id")
+    .in("tmdb_id", tmdbIds);
+
+  const existingSet = new Set<number>(
+    (existingRows ?? [])
+      .map((r: any) => Number(r.tmdb_id))
+      .filter((id: number) => Number.isFinite(id)),
+  );
+
+  const newRows: any[] = [];
+  for (const [id, item] of byTmdbId.entries()) {
+    if (existingSet.has(id)) continue;
+    newRows.push({
+      tmdb_id: id,
+      title: item.name,
+      tv_type: "scripted",
+      premiered: item.first_air_date || null,
+      poster_url: item.poster_path ? `https://image.tmdb.org/t/p/original${item.poster_path}` : null,
+      synopsis_es: item.overview || null,
+      rating: typeof item.vote_average === "number" ? Number(item.vote_average.toFixed(1)) : null,
+    });
+  }
+
+  if (newRows.length > 0) {
+    await supabase.from("shows").insert(newRows.slice(0, 60));
+  }
 }
 
 async function syncShow(supabase: ReturnType<typeof createClient>, show: ShowRow, tmdbApiKey: string): Promise<void> {
@@ -368,8 +413,11 @@ async function syncShow(supabase: ReturnType<typeof createClient>, show: ShowRow
     }
   }
 
-  // Si detectamos que no es serie de TV ni serie documental, no lo sobreescribimos como serie válida
-  if (!isAllowedTvShow(tvmazeData, tmdbData)) {
+  if (isLikelyMovieOrNonSeries(tvmazeData, tmdbData)) {
+    await supabase
+      .from("shows")
+      .update({ tv_type: "movie", tv_synced_at: new Date().toISOString() })
+      .eq("id", show.id);
     return;
   }
 
@@ -450,8 +498,10 @@ async function discover(
   supabase: ReturnType<typeof createClient>,
   fromPage: number,
   toPage: number,
-  _tmdbApiKey: string,
+  tmdbApiKey: string,
 ) {
+  await seedNewTmdbDiscoverShows(supabase, tmdbApiKey);
+
   const rows: any[] = [];
   let pages = 0;
   let reachedEnd = false;
@@ -482,7 +532,6 @@ async function discover(
     await sleep(REQUEST_SPACING_MS);
   }
 
-  // PROTECCIÓN ABSOLUTA: NUNCA SE BORRA NINGUNA SERIE
   for (let i = 0; i < rows.length; i += BATCH_SIZE) {
     await supabase
       .from("shows")
@@ -494,6 +543,8 @@ async function discover(
 
 async function syncBatch(supabase: ReturnType<typeof createClient>, tmdbApiKey: string) {
   const started = Date.now();
+  await seedNewTmdbDiscoverShows(supabase, tmdbApiKey);
+
   const cutoff = new Date(Date.now() - STALE_AFTER_MS).toISOString();
 
   const { data: shows, error } = await supabase
