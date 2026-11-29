@@ -44,7 +44,10 @@ export async function fetchCatalog({ search, genre, sort }: CatalogQuery, limit:
 
   const { data, error } = await query.order('title').limit(limit);
   if (error) throw new Error(error.message);
-  return (data ?? []) as ShowListItem[];
+  return ((data ?? []) as ShowListItem[]).filter((item: any) => {
+    const t = String(item?.tv_type ?? 'scripted').trim().toLowerCase();
+    return t === '' || t === 'scripted' || t === 'animation' || t === 'documentary';
+  });
 }
 
 export async function registerShowView(showId: number): Promise<void> {
