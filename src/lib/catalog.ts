@@ -13,7 +13,48 @@ export type CatalogQuery = {
   sort: CatalogSort;
 };
 
+const BLOCKED_MOVIE_TITLES = new Set([
+  'a traves de mi ventana',
+  'a través de mi ventana',
+  'culpa tuya',
+  'culpa mia',
+  'culpa mía',
+  'culpa nuestra',
+]);
+
+export function isTvSeriesOnly(item: any): boolean {
+  if (!item) return false;
+
+  const normalizedTitle = String(item.title ?? '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  if (BLOCKED_MOVIE_TITLES.has(normalizedTitle)) {
+    return false;
+  }
+
+  const rawType = String(item.tv_type ?? 'scripted').trim().toLowerCase();
+  if (rawType && rawType !== 'scripted' && rawType !== 'animation' && rawType !== 'documentary') {
+    return false;
+  }
+
+  const genresLower = String(item.genres ?? '').toLowerCase();
+  if (
+    genresLower.includes('movie') ||
+    genresLower.includes('film') ||
+    genresLower.includes('película') ||
+    genresLower.includes('pelicula')
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
 export function matchesNetworkOrPlatform(show: ShowListItem, selectedFilter: string): boolean {
+  if (!isTvSeriesOnly(show)) return false;
   if (!selectedFilter || selectedFilter === 'all') return true;
 
   const target = normalizePlatformOrNetwork(selectedFilter) ?? selectedFilter.trim();
@@ -45,13 +86,7 @@ export async function fetchCatalog({ search, genre, sort }: CatalogQuery, limit:
   const { data, error } = await query.order('title').limit(limit);
   if (error) throw new Error(error.message);
 
-  return ((data ?? []) as ShowListItem[]).filter((item: any) => {
-    const t = String(item?.tv_type ?? 'scripted').trim().toLowerCase();
-    const g = String(item?.genres ?? '').toLowerCase();
-    if (t && t !== 'scripted' && t !== 'animation' && t !== 'documentary') return false;
-    if (g.includes('movie') || g.includes('película')) return false;
-    return true;
-  });
+  return ((data ?? []) as ShowListItem[]).filter((item) => isTvSeriesOnly(item));
 }
 
 export async function registerShowView(showId: number): Promise<void> {
@@ -92,19 +127,15 @@ export async function fetchEpisodes(showId: number): Promise<Episode[]> {
   return [];
 }
 
-export async function fetchShowsForPlatform(
-  platforms: string[],
-  scope: 'us' | 'es',
-  category: 'networks' | 'platforms' = 'platforms',
-): Promise<ShowListItem[]> {
+export async function fetchShowsForPlatform(platforms: string[], scope: 'us' | 'es'): Promise<ShowListItem[]> {
   if (!platforms || platforms.length === 0) return [];
 
-  const rawTargets = platforms
+  const loweredTargets = platforms
     .flatMap((n) => n.split(','))
     .map((n) => n.trim().toLowerCase())
     .filter(Boolean);
 
-  if (rawTargets.length === 0) return [];
+  if (loweredTargets.length === 0) return [];
 
   const { data, error } = await supabase
     .from('shows')
@@ -113,39 +144,45 @@ export async function fetchShowsForPlatform(
     .limit(2000);
   if (error) throw new Error(error.message);
 
-  const allShows = (data ?? []) as ShowListItem[];
-
-  const matchesValue = (val: string | null | undefined): boolean => {
-    if (!val) return false;
-    const low = val.trim().toLowerCase();
-    if (!low) return false;
-    const norm = (normalizePlatformOrNetwork(val) ?? val).trim().toLowerCase();
-    return rawTargets.some((t) => low === t || low.includes(t) || norm === t || norm.includes(t));
-  };
+  const allShows = ((data ?? []) as ShowListItem[]).filter((show) => isTvSeriesOnly(show));
 
   return allShows.filter((show) => {
-    const netMatch = matchesValue(show.network_name);
-    const regionalList =
+    const net = (show.network_name ?? '').toLowerCase();
+    const regionPlatforms =
       scope === 'es'
         ? (Array.isArray(show.es_platforms) ? show.es_platforms : [])
         : (Array.isArray(show.us_platforms) ? show.us_platforms : []);
+    const fallbackPlatforms =
+      scope === 'es'
+        ? (Array.isArray(show.us_platforms) ? show.us_platforms : [])
+        : (Array.isArray(show.es_platforms) ? show.es_platforms : []);
 
-    if (category === 'networks') {
-      return netMatch || regionalList.some(matchesValue);
-    }
-    return regionalList.some(matchesValue) || netMatch;
+    const matchesNetwork = loweredTargets.some(
+      (target) => net === target || net.includes(target),
+    );
+    const matchesRegionPlatform = regionPlatforms.some((plat) => {
+      const p = String(plat ?? '').toLowerCase();
+      return loweredTargets.some((target) => p === target || p.includes(target));
+    });
+    const matchesFallbackPlatform = fallbackPlatforms.some((plat) => {
+      const p = String(plat ?? '').toLowerCase();
+      return loweredTargets.some((target) => p === target || p.includes(target));
+    });
+
+    return matchesNetwork || matchesRegionPlatform || matchesFallbackPlatform;
   });
 }
 
 export async function fetchPlatformOptions(): Promise<{ us: string[]; es: string[] }> {
-  const { data, error } = await supabase.from('shows').select('us_platforms, es_platforms');
+  const { data, error } = await supabase.from('shows').select('us_platforms, es_platforms, title, genres');
   if (error) throw new Error(error.message);
 
   const us = new Set<string>();
   const es = new Set<string>();
-  for (const row of (data ?? []) as { us_platforms: string[]; es_platforms: string[] }[]) {
-    (row.us_platforms ?? []).forEach((name) => us.add(name));
-    (row.es_platforms ?? []).forEach((name) => es.add(name));
+  for (const row of (data ?? []) as any[]) {
+    if (!isTvSeriesOnly(row)) continue;
+    (row.us_platforms ?? []).forEach((name: string) => us.add(name));
+    (row.es_platforms ?? []).forEach((name: string) => es.add(name));
   }
   return {
     us: [...us].sort((a, b) => a.localeCompare(b, 'es')),
@@ -157,7 +194,7 @@ export async function fetchCalendarEpisodes(start: string, end: string): Promise
   const { data, error } = await supabase
     .from('episodes')
     .select(
-      'tvmaze_episode_id, season, number, name, airdate, runtime, role_override, special_tag, show:shows!inner(id, title, poster_url, tv_status)',
+      'tvmaze_episode_id, season, number, name, airdate, runtime, role_override, special_tag, show:shows!inner(id, title, poster_url, tv_status, genres)',
     )
     .gte('airdate', start)
     .lte('airdate', end)
@@ -165,7 +202,9 @@ export async function fetchCalendarEpisodes(start: string, end: string): Promise
     .order('season')
     .order('number');
   if (error) throw new Error(error.message);
-  const episodes = (data ?? []) as unknown as Omit<CalendarEpisode, 'role'>[];
+  const episodes = ((data ?? []) as unknown as (Omit<CalendarEpisode, 'role'> & { show?: any })[]).filter((ep) =>
+    isTvSeriesOnly(ep.show),
+  );
   if (episodes.length === 0) return [];
 
   const { data: roles, error: roleError } = await supabase
