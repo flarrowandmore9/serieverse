@@ -110,10 +110,6 @@ export async function fetchShowsForPlatform(platforms: string[], scope: 'us' | '
       scope === 'es'
         ? (Array.isArray(show.es_platforms) ? show.es_platforms : [])
         : (Array.isArray(show.us_platforms) ? show.us_platforms : []);
-    const fallbackPlatforms =
-      scope === 'es'
-        ? (Array.isArray(show.us_platforms) ? show.us_platforms : [])
-        : (Array.isArray(show.es_platforms) ? show.es_platforms : []);
 
     const matchesNetwork = loweredTargets.some(
       (target) => net === target || net.includes(target),
@@ -122,12 +118,8 @@ export async function fetchShowsForPlatform(platforms: string[], scope: 'us' | '
       const p = String(plat ?? '').toLowerCase();
       return loweredTargets.some((target) => p === target || p.includes(target));
     });
-    const matchesFallbackPlatform = fallbackPlatforms.some((plat) => {
-      const p = String(plat ?? '').toLowerCase();
-      return loweredTargets.some((target) => p === target || p.includes(target));
-    });
 
-    return matchesNetwork || matchesRegionPlatform || matchesFallbackPlatform;
+    return matchesNetwork || matchesRegionPlatform;
   });
 }
 
