@@ -5,6 +5,11 @@ import PosterField from '@/components/PosterField';
 import { SHOW_STATUS_OPTIONS, SHOW_TYPES_OPTIONS, formatPlatforms } from '@/lib/format';
 import { updateShow } from '@/lib/admin';
 import type { Character, Show, ShowListItem } from '@/lib/types';
+import {
+  fetchFromTmdbById,
+  fetchFromTvmazeById,
+  saveSyncedEpisodes,
+} from '@/lib/externalSync';
 
 type EditShowFormProps = {
   show: Show;
