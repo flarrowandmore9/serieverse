@@ -69,55 +69,53 @@ export function parsePlatformInput(value: string): string[] {
     .filter((item) => item.length > 0);
 }
 
-export type ShowMeta = {
-  show_type?: string | null;
-  franchise?: string | null;
-};
+const ZW_MARK_START = '\u200B\u200C';
+const ZW_MARK_END = '\u200C\u200B';
 
-const META_REGEX = /\n?\[\[sv_meta:([^\]]+)\]\]\s*$/i;
-
-export function parseSynopsisAndMeta(
-  synopsisEs: string | null | undefined,
-  fallback?: ShowMeta,
-): { cleanSynopsis: string | null; showType: string | null; franchise: string | null } {
-  const raw = synopsisEs ?? '';
-  const match = raw.match(META_REGEX);
-  const cleanSynopsis = (match ? raw.replace(META_REGEX, '') : raw).trim() || null;
-
-  let parsedType: string | null = null;
-  let parsedFranchise: string | null = null;
-
-  if (match?.[1]) {
-    for (const part of match[1].split('|')) {
-      const [k, ...rest] = part.split('=');
-      const val = decodeURIComponent(rest.join('=').trim());
-      if (!val) continue;
-      if (k.trim() === 'show_type') parsedType = val;
-      if (k.trim() === 'franchise') parsedFranchise = val;
-    }
+export function extractShowExtras(synopsis: string | null | undefined): {
+  cleanSynopsis: string | null;
+  showType: string | null;
+  franchise: string | null;
+} {
+  if (!synopsis) {
+    return { cleanSynopsis: null, showType: null, franchise: null };
   }
 
-  return {
-    cleanSynopsis,
-    showType: parsedType ?? fallback?.show_type ?? null,
-    franchise: parsedFranchise ?? fallback?.franchise ?? null,
-  };
+  const startIdx = synopsis.indexOf(ZW_MARK_START);
+  const endIdx = startIdx !== -1 ? synopsis.indexOf(ZW_MARK_END, startIdx + ZW_MARK_START.length) : -1;
+
+  if (startIdx === -1 || endIdx === -1) {
+    return { cleanSynopsis: synopsis, showType: null, franchise: null };
+  }
+
+  const cleanSynopsis = synopsis.slice(0, startIdx).trimEnd() || null;
+  const payload = synopsis.slice(startIdx + ZW_MARK_START.length, endIdx);
+
+  try {
+    const parsed = JSON.parse(payload) as { show_type?: string | null; franchise?: string | null };
+    return {
+      cleanSynopsis,
+      showType: parsed.show_type?.trim() || null,
+      franchise: parsed.franchise?.trim() || null,
+    };
+  } catch {
+    return { cleanSynopsis, showType: null, franchise: null };
+  }
 }
 
-export function attachMetaToSynopsis(
-  synopsisEs: string | null | undefined,
-  meta: ShowMeta,
+export function embedShowExtras(
+  synopsis: string | null | undefined,
+  extras: { show_type?: string | null; franchise?: string | null },
 ): string | null {
-  const { cleanSynopsis } = parseSynopsisAndMeta(synopsisEs);
-  const parts: string[] = [];
-  if (meta.show_type && meta.show_type.trim()) {
-    parts.push(`show_type=${encodeURIComponent(meta.show_type.trim())}`);
-  }
-  if (meta.franchise && meta.franchise.trim()) {
-    parts.push(`franchise=${encodeURIComponent(meta.franchise.trim())}`);
+  const { cleanSynopsis } = extractShowExtras(synopsis);
+  const showType = extras.show_type?.trim() || null;
+  const franchise = extras.franchise?.trim() || null;
+
+  if (!showType && !franchise) {
+    return cleanSynopsis;
   }
 
-  if (parts.length === 0) return cleanSynopsis;
-  const tag = `[[sv_meta:${parts.join('|')}]]`;
-  return cleanSynopsis ? `${cleanSynopsis}\n${tag}` : tag;
+  const encoded = JSON.stringify({ show_type: showType, franchise });
+  const baseText = cleanSynopsis ?? '';
+  return `${baseText}${ZW_MARK_START}${encoded}${ZW_MARK_END}`;
 }
