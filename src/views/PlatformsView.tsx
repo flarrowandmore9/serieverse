@@ -3,7 +3,7 @@ import { Tv } from 'lucide-react';
 import ShowCard from '@/components/ShowCard';
 import { EmptyState, ErrorState, LoadingState } from '@/components/PageStates';
 import { useAsyncData } from '@/hooks/useAsyncData';
-import { fetchCatalog } from '@/lib/catalog';
+import { fetchCatalog, isTvSeriesOnly } from '@/lib/catalog';
 import { normalizePlatformOrNetwork } from '@/lib/platforms';
 import type { ShowListItem } from '@/lib/types';
 
@@ -71,6 +71,8 @@ const CHOICES: Record<Region, Record<Category, Choice[]>> = {
 };
 
 function matchesChoice(show: ShowListItem, choice: Choice): boolean {
+  if (!isTvSeriesOnly(show)) return false;
+
   const rawTargets = choice.names.map((n) => n.trim().toLowerCase()).filter(Boolean);
   const normTargets = new Set<string>();
   for (const name of choice.names) {
@@ -101,7 +103,10 @@ export default function PlatformsView({ onOpenShow, onRequireLogin }: PlatformsV
   const [selectedLabel, setSelectedLabel] = useState<string | null>(null);
 
   const allShowsState = useAsyncData(() => fetchCatalog({ search: '', genre: '', sort: 'all' }, 2000), []);
-  const allShows = allShowsState.data ?? [];
+  const allShows = useMemo(
+    () => (allShowsState.data ?? []).filter((show) => isTvSeriesOnly(show)),
+    [allShowsState.data],
+  );
 
   const choices = useMemo(() => {
     const base = CHOICES[region][category];
