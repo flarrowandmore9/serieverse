@@ -130,6 +130,8 @@ export async function fetchShowsForPlatform(
   });
 }
 
+  if (rawTargets.length === 0) return [];
+
   const { data, error } = await supabase
     .from('shows')
     .select(LIST_COLUMNS)
