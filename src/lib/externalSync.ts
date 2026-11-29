@@ -238,13 +238,17 @@ export async function saveSyncedEpisodes(
         .upsert(batch, { onConflict: 'tvmaze_episode_id' });
       if (error) throw new Error(error.message);
     }
-  } catch {
-    // Respaldo local si la base de datos bloquea escritura en 'episodes'
+  } catch (err) {
     try {
       const key = `serieverse_synced_episodes_${showId}`;
       localStorage.setItem(key, JSON.stringify(episodes));
     } catch {
-      // Ignorar si el almacenamiento local está lleno
+      // Ignorar errores de almacenamiento
     }
+    throw new Error(
+      err instanceof Error
+        ? `No se pudieron guardar los episodios en la base de datos: ${err.message}`
+        : 'No se pudieron guardar los episodios en la base de datos.',
+    );
   }
 }
