@@ -1,13 +1,14 @@
-import { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Pencil, Plus, Tv } from 'lucide-react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2, Tv, X } from 'lucide-react';
 import AdminCalendarEditor from '@/components/AdminCalendarEditor';
 import { EmptyState, ErrorState, LoadingState } from '@/components/PageStates';
 import { useAuth } from '@/context/AuthContext';
 import { useAsyncData } from '@/hooks/useAsyncData';
 import { useToday } from '@/hooks/useToday';
-import { fetchCalendarEpisodes, SPECIAL_TAG_LABELS, SPECIAL_TAG_STYLES } from '@/lib/catalog';
+import { fetchAppSettings, upsertAppSetting } from '@/lib/admin';
+import { fetchCalendarEpisodes, fetchCatalog, SPECIAL_TAG_LABELS, SPECIAL_TAG_STYLES } from '@/lib/catalog';
 import { formatDate, monthBounds, parseIsoDate, toIsoDate } from '@/lib/format';
-import type { CalendarEpisode, EpisodeRole } from '@/lib/types';
+import type { CalendarEpisode, EpisodeRole, ShowListItem } from '@/lib/types';
 
 type CalendarViewProps = {
   onOpenShow: (showId: number) => void;
@@ -17,9 +18,13 @@ type SpainPremiereEntry = {
   id: number;
   title: string;
   poster_url?: string | null;
-  subtitle?: string;
+  season?: number | null;
+  platform?: string | null;
 };
 
+type SpainPremieresMap = Record<string, SpainPremiereEntry[]>;
+
+const SPAIN_PREMIERES_SETTING_KEY = 'spain_premieres';
 const WEEKDAYS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 const MONTHS = Array.from({ length: 12 }, (_, index) =>
   new Date(2000, index, 1).toLocaleDateString('es-ES', { month: 'long' }),
@@ -40,16 +45,21 @@ const ROLE_LEGEND: { role: EpisodeRole; label: string; chip: string; dot: string
 
 const ROLE_CHIP: Record<EpisodeRole, string> = Object.fromEntries(ROLE_LEGEND.map((item) => [item.role, item.chip])) as Record<EpisodeRole, string>;
 
-function readSpainPremieresByDate(): Record<string, SpainPremiereEntry[]> {
-  if (typeof window === 'undefined') return {};
+function parseSpainPremieres(raw: string | undefined | null): SpainPremieresMap {
+  if (!raw) return {};
   try {
-    const raw = window.localStorage.getItem('serieverse_es_premieres');
-    if (!raw) return {};
     const parsed = JSON.parse(raw);
     return parsed && typeof parsed === 'object' ? parsed : {};
   } catch {
     return {};
   }
+}
+
+function formatSpainPremiereSubtitle(entry: SpainPremiereEntry): string | null {
+  const parts: string[] = [];
+  if (entry.season && entry.season > 0) parts.push(`Temporada ${entry.season}`);
+  if (entry.platform && entry.platform.trim()) parts.push(entry.platform.trim());
+  return parts.length > 0 ? parts.join(' · ') : null;
 }
 
 function buildMonthGrid(year: number, monthIndex: number): (string | null)[] {
@@ -69,11 +79,31 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
   const [cursor, setCursor] = useState({ year: todayDate.getFullYear(), month: todayDate.getMonth() });
   const [selectedDay, setSelectedDay] = useState<string | null>(today);
   const [editor, setEditor] = useState<{ episode: CalendarEpisode | null } | null>(null);
+  const [esFormOpen, setEsFormOpen] = useState(false);
+  const [esShowId, setEsShowId] = useState<string>('');
+  const [esDate, setEsDate] = useState<string>(today);
+  const [esSeason, setEsSeason] = useState<string>('');
+  const [esPlatform, setEsPlatform] = useState<string>('');
+  const [esSaving, setEsSaving] = useState(false);
+  const [esError, setEsError] = useState<string | null>(null);
   const { isAdmin } = useAuth();
 
   const bounds = monthBounds(cursor.year, cursor.month);
   const calendar = useAsyncData(() => fetchCalendarEpisodes(bounds.start, bounds.end), [bounds.start, bounds.end]);
-  const spainPremieresByDay = useMemo(() => readSpainPremieresByDate(), [cursor.year, cursor.month, selectedDay]);
+  const settingsState = useAsyncData(() => fetchAppSettings(), [bounds.start, bounds.end]);
+  const showsState = useAsyncData(
+    () => (isAdmin ? fetchCatalog({ search: '', genre: '', sort: 'all' }, 2000) : Promise.resolve([] as ShowListItem[])),
+    [isAdmin],
+  );
+
+  const spainPremieresByDay = useMemo(
+    () => parseSpainPremieres(settingsState.data?.[SPAIN_PREMIERES_SETTING_KEY]),
+    [settingsState.data],
+  );
+
+  useEffect(() => {
+    setEsDate(selectedDay ?? today);
+  }, [selectedDay, today]);
 
   const episodesByDay = useMemo(() => {
     const map = new Map<string, CalendarEpisode[]>();
@@ -102,6 +132,60 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
   const goToToday = () => {
     setCursor({ year: todayDate.getFullYear(), month: todayDate.getMonth() });
     setSelectedDay(today);
+  };
+
+  const handleAddSpainPremiere = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setEsError(null);
+    const chosenShow = (showsState.data ?? []).find((s) => String(s.id) === esShowId);
+    if (!chosenShow) {
+      setEsError('Selecciona una serie.');
+      return;
+    }
+    if (!esDate) {
+      setEsError('Indica una fecha de estreno en España.');
+      return;
+    }
+
+    setEsSaving(true);
+    try {
+      const nextMap: SpainPremieresMap = { ...spainPremieresByDay };
+      const list = [...(nextMap[esDate] ?? [])];
+      const seasonNum = esSeason.trim() ? Number(esSeason.trim()) : null;
+      list.push({
+        id: chosenShow.id,
+        title: chosenShow.title,
+        poster_url: chosenShow.poster_url,
+        season: seasonNum && Number.isInteger(seasonNum) && seasonNum > 0 ? seasonNum : null,
+        platform: esPlatform.trim() || null,
+      });
+      nextMap[esDate] = list;
+      await upsertAppSetting(SPAIN_PREMIERES_SETTING_KEY, JSON.stringify(nextMap));
+      setEsShowId('');
+      setEsSeason('');
+      setEsPlatform('');
+      setEsFormOpen(false);
+      setSelectedDay(esDate);
+      settingsState.reload();
+    } catch {
+      setEsError('No se pudo guardar el estreno en España.');
+    } finally {
+      setEsSaving(false);
+    }
+  };
+
+  const handleRemoveSpainPremiere = async (dateKey: string, indexToRemove: number) => {
+    if (!isAdmin) return;
+    try {
+      const nextMap: SpainPremieresMap = { ...spainPremieresByDay };
+      const list = (nextMap[dateKey] ?? []).filter((_, idx) => idx !== indexToRemove);
+      if (list.length > 0) nextMap[dateKey] = list;
+      else delete nextMap[dateKey];
+      await upsertAppSetting(SPAIN_PREMIERES_SETTING_KEY, JSON.stringify(nextMap));
+      settingsState.reload();
+    } catch {
+      // Ignorar error si no se pudo borrar
+    }
   };
 
   return (
@@ -268,45 +352,138 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
             {selectedDay ? formatDate(selectedDay) : 'Selecciona un día'}
           </h2>
           {isAdmin && (
-            <button
-              type="button"
-              onClick={() => setEditor({ episode: null })}
-              className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-pastel-accent/60 px-3 py-2.5 text-sm font-bold text-pastel-accent transition hover:bg-pastel-rose/40"
-            >
-              <Plus className="h-4 w-4" />
-              Añadir episodio
-            </button>
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => setEditor({ episode: null })}
+                className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-pastel-accent/60 px-3 py-2.5 text-sm font-bold text-pastel-accent transition hover:bg-pastel-rose/40"
+              >
+                <Plus className="h-4 w-4" />
+                Añadir episodio
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEsError(null);
+                  setEsDate(selectedDay ?? today);
+                  setEsFormOpen((prev) => !prev);
+                }}
+                className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-violet-300 bg-violet-50/50 px-3 py-2 text-xs font-bold text-violet-800 transition hover:bg-violet-100/70 dark:border-violet-700 dark:bg-violet-950/30 dark:text-violet-200"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Estreno en España
+              </button>
+            </div>
           )}
+
+          {isAdmin && esFormOpen && (
+            <form onSubmit={handleAddSpainPremiere} className="space-y-3 rounded-2xl border border-violet-200 bg-white p-3.5 shadow-sm dark:border-violet-800 dark:bg-slate-900">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-violet-900 dark:text-violet-200">Nuevo Estreno en España</span>
+                <button type="button" onClick={() => setEsFormOpen(false)} aria-label="Cerrar formulario" className="text-slate-400 hover:text-slate-600">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <label className="block space-y-1">
+                <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Serie</span>
+                <select
+                  value={esShowId}
+                  onChange={(e) => setEsShowId(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-pastel-cream px-2.5 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                >
+                  <option value="">Selecciona una serie...</option>
+                  {(showsState.data ?? []).map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Fecha</span>
+                  <input
+                    type="date"
+                    value={esDate}
+                    onChange={(e) => setEsDate(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-pastel-cream px-2.5 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Temporada</span>
+                  <input
+                    type="number"
+                    min={1}
+                    value={esSeason}
+                    onChange={(e) => setEsSeason(e.target.value)}
+                    placeholder="Ej: 23"
+                    className="w-full rounded-xl border border-slate-200 bg-pastel-cream px-2.5 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                </label>
+              </div>
+              <label className="block space-y-1">
+                <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Plataforma / Cadena en España</span>
+                <input
+                  value={esPlatform}
+                  onChange={(e) => setEsPlatform(e.target.value)}
+                  placeholder="Ej: Disney+ España"
+                  className="w-full rounded-xl border border-slate-200 bg-pastel-cream px-2.5 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                />
+              </label>
+              {esError && <p className="text-[11px] font-medium text-rose-600">{esError}</p>}
+              <button
+                type="submit"
+                disabled={esSaving}
+                className="w-full rounded-xl bg-violet-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-violet-700 disabled:opacity-60"
+              >
+                {esSaving ? 'Guardando...' : 'Guardar estreno en España'}
+              </button>
+            </form>
+          )}
+
           {calendar.data && selectedDay && selectedEpisodes.length === 0 && selectedSpainPremieres.length === 0 && (
             <EmptyState message="No hay episodios programados este día." />
           )}
           <ul className="space-y-3">
-            {selectedSpainPremieres.map((premiere, idx) => (
-              <li key={`es-card-${premiere.id}-${idx}`} className="flex items-stretch gap-2">
-                <button
-                  type="button"
-                  onClick={() => onOpenShow(premiere.id)}
-                  className="flex min-w-0 flex-1 items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
-                >
-                  <div className="flex h-14 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-100 dark:bg-slate-800">
-                    {premiere.poster_url ? (
-                      <img src={premiere.poster_url} alt="" className="h-full w-full object-cover" />
-                    ) : (
-                      <Tv className="h-5 w-5 text-slate-400" />
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-bold text-slate-900 dark:text-white">{premiere.title}</p>
-                    {premiere.subtitle && (
-                      <p className="truncate text-xs text-slate-500 dark:text-slate-400">{premiere.subtitle}</p>
-                    )}
-                    <span className={`mt-1 inline-block rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${SPAIN_PREMIERE_CHIP}`}>
-                      Estreno en España
-                    </span>
-                  </div>
-                </button>
-              </li>
-            ))}
+            {selectedSpainPremieres.map((premiere, idx) => {
+              const subtitle = formatSpainPremiereSubtitle(premiere);
+              return (
+                <li key={`es-card-${premiere.id}-${idx}`} className="flex items-stretch gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onOpenShow(premiere.id)}
+                    className="flex min-w-0 flex-1 items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
+                  >
+                    <div className="flex h-14 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-100 dark:bg-slate-800">
+                      {premiere.poster_url ? (
+                        <img src={premiere.poster_url} alt="" className="h-full w-full object-cover" />
+                      ) : (
+                        <Tv className="h-5 w-5 text-slate-400" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-bold text-slate-900 dark:text-white">{premiere.title}</p>
+                      {subtitle && (
+                        <p className="truncate text-xs text-slate-500 dark:text-slate-400">{subtitle}</p>
+                      )}
+                      <span className={`mt-1 inline-block rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${SPAIN_PREMIERE_CHIP}`}>
+                        Estreno en España
+                      </span>
+                    </div>
+                  </button>
+                  {isAdmin && selectedDay && (
+                    <button
+                      type="button"
+                      aria-label={`Eliminar estreno en España de ${premiere.title}`}
+                      onClick={() => handleRemoveSpainPremiere(selectedDay, idx)}
+                      className="flex w-10 shrink-0 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-400 shadow-sm transition hover:bg-rose-50 hover:text-rose-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  )}
+                </li>
+              );
+            })}
             {selectedEpisodes.map((episode) => {
               const legend = ROLE_LEGEND.find((item) => item.role === episode.role);
               return (
