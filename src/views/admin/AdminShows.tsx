@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react';
-import { Loader2, Pencil, Trash2 } from 'lucide-react';
+import { useMemo, useState, type FormEvent } from 'react';
+import { Loader2, Pencil, Search, Trash2, X } from 'lucide-react';
 import { EmptyState, ErrorState, LoadingState } from '@/components/PageStates';
 import { useAsyncData } from '@/hooks/useAsyncData';
 import { addShow, deleteShow } from '@/lib/admin';
@@ -22,8 +22,22 @@ export default function AdminShows({ onOpenShow }: AdminShowsProps) {
   const [tvmazeId, setTvmazeId] = useState('');
   const [tmdbId, setTmdbId] = useState('');
   const [title, setTitle] = useState('');
+  const [catalogSearch, setCatalogSearch] = useState('');
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ type: 'ok' | 'error'; text: string } | null>(null);
+
+  const allShows = shows.data ?? [];
+  const trimmedSearch = catalogSearch.trim().toLowerCase();
+
+  const matchingShows = useMemo(() => {
+    if (!trimmedSearch) return allShows;
+    return allShows.filter((s) => s.title.toLowerCase().includes(trimmedSearch));
+  }, [allShows, trimmedSearch]);
+
+  const suggestions = useMemo(() => {
+    if (!trimmedSearch) return [];
+    return matchingShows.slice(0, 6);
+  }, [matchingShows, trimmedSearch]);
 
   const handleAdd = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -152,12 +166,60 @@ export default function AdminShows({ onOpenShow }: AdminShowsProps) {
 
       <div className="space-y-3">
         <h3 className="text-sm font-bold text-slate-900 dark:text-white">Series del catálogo</h3>
+
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            type="search"
+            value={catalogSearch}
+            onChange={(e) => setCatalogSearch(e.target.value)}
+            placeholder="Buscar serie por título..."
+            className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-pastel-accent focus:outline-none focus:ring-2 focus:ring-pastel-accent/30 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+          />
+          {catalogSearch && (
+            <button
+              type="button"
+              onClick={() => setCatalogSearch('')}
+              aria-label="Limpiar búsqueda"
+              className="absolute right-2.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+
+          {suggestions.length > 0 && (
+            <ul
+              role="listbox"
+              aria-label="Sugerencias de series"
+              className="mt-1.5 divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-md dark:divide-slate-800 dark:border-slate-700 dark:bg-slate-900"
+            >
+              {suggestions.map((item) => (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    onClick={() => setCatalogSearch(item.title)}
+                    className="flex w-full items-center gap-3 px-3.5 py-2 text-left text-xs transition hover:bg-pastel-rose/40 dark:hover:bg-slate-800"
+                  >
+                    <span className="flex h-9 w-6 shrink-0 items-center justify-center overflow-hidden rounded bg-slate-100 dark:bg-slate-800">
+                      {item.poster_url && <img src={item.poster_url} alt="" className="h-full w-full object-cover" />}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate font-bold text-slate-900 dark:text-white">{item.title}</span>
+                    <span className="shrink-0 text-[11px] text-slate-500">{item.network_name ?? 'Sin cadena'}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
         {shows.loading && <LoadingState label="Cargando series..." />}
         {shows.error && <ErrorState message={shows.error} onRetry={shows.reload} />}
-        {shows.data && shows.data.length === 0 && <EmptyState message="No hay series en el catálogo." />}
-        {shows.data && shows.data.length > 0 && (
+        {shows.data && matchingShows.length === 0 && (
+          <EmptyState message={trimmedSearch ? `No se encontraron series para "${catalogSearch}".` : 'No hay series en el catálogo.'} />
+        )}
+        {shows.data && matchingShows.length > 0 && (
           <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
-            {shows.data.map((show) => (
+            {matchingShows.map((show) => (
               <li key={show.id} className="flex items-center gap-4 bg-white px-4 py-3 dark:bg-slate-900">
                 <button type="button" onClick={() => onOpenShow(show.id)} className="h-16 w-11 shrink-0 overflow-hidden rounded-lg bg-slate-100 dark:bg-slate-800">
                   {show.poster_url && <img src={show.poster_url} alt="" className="h-full w-full object-cover" />}
