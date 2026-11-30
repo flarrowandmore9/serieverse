@@ -21,9 +21,34 @@ import PlatformsView from '@/views/PlatformsView';
 import SuggestionsView from '@/views/SuggestionsView';
 import type { ViewId } from '@/lib/types';
 
+const VIEW_STORAGE_KEY = 'serieverse_active_view';
+const VALID_VIEWS: ViewId[] = [
+  'catalog',
+  'calendar',
+  'news',
+  'platforms',
+  'suggestions',
+  'library',
+  'account',
+  'admin',
+];
+
+function getInitialView(): ViewId {
+  if (typeof window === 'undefined') return 'catalog';
+  try {
+    const saved = window.localStorage.getItem(VIEW_STORAGE_KEY) as ViewId | null;
+    if (saved && VALID_VIEWS.includes(saved)) {
+      return saved;
+    }
+  } catch {
+    // Ignorar errores de acceso a localStorage
+  }
+  return 'catalog';
+}
+
 export default function App() {
   const { session, isAdmin, loading } = useAuth();
-  const [view, setView] = useState<ViewId>('catalog');
+  const [view, setView] = useState<ViewId>(() => getInitialView());
   const [selectedShowId, setSelectedShowId] = useState<number | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
@@ -35,6 +60,11 @@ export default function App() {
   const closeAuth = () => setAuthOpen(false);
   const navigate = (next: ViewId) => {
     setView(next);
+    try {
+      window.localStorage.setItem(VIEW_STORAGE_KEY, next);
+    } catch {
+      // Ignorar errores de escritura en localStorage
+    }
     window.scrollTo({ top: 0 });
   };
 
