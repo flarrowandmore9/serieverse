@@ -21,14 +21,16 @@ type SpainPremiereEntry = {
 };
 
 type SpainPremieresMap = Record<string, SpainPremiereEntry[]>;
+type SeasonNoteMap = Record<string, string>;
+
+const SPAIN_PREMIERES_SETTING_KEY = 'spain_premieres';
+const SEASON_NOTES_SETTING_KEY = 'season_notes';
 
 type SeasonPremiereMatch = {
   dateIso: string;
   indexInDay: number;
   entry: SpainPremiereEntry;
 };
-
-const SPAIN_PREMIERES_SETTING_KEY = 'spain_premieres';
 
 const ROLE_LABELS: Partial<Record<EpisodeRole, string>> = {
   series_premiere: 'Estreno',
@@ -44,13 +46,13 @@ const ROLE_STYLES: Partial<Record<EpisodeRole, string>> = {
   season_finale: 'mt-1 ml-1 inline-block rounded-md px-1.5 py-0.5 text-[10px] font-semibold bg-rose-100 text-rose-800 dark:bg-rose-900/60 dark:text-rose-100 ',
 };
 
-function parseSpainPremieres(raw: string | undefined | null): SpainPremieresMap {
-  if (!raw) return {};
+function parseJsonMap<T extends Record<string, any>>(raw: string | undefined | null): T {
+  if (!raw) return {} as T;
   try {
     const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : {};
+    return parsed && typeof parsed === 'object' ? (parsed as T) : ({} as T);
   } catch {
-    return {};
+    return {} as T;
   }
 }
 
@@ -76,7 +78,12 @@ export default function ShowSeasons({ showId, episodes }: ShowSeasonsProps) {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const spainPremieresMap = useMemo(
-    () => parseSpainPremieres(settingsState.data?.[SPAIN_PREMIERES_SETTING_KEY]),
+    () => parseJsonMap<SpainPremieresMap>(settingsState.data?.[SPAIN_PREMIERES_SETTING_KEY]),
+    [settingsState.data],
+  );
+
+  const seasonNotesMap = useMemo(
+    () => parseJsonMap<SeasonNoteMap>(settingsState.data?.[SEASON_NOTES_SETTING_KEY]),
     [settingsState.data],
   );
 
@@ -133,7 +140,6 @@ export default function ShowSeasons({ showId, episodes }: ShowSeasonsProps) {
         platform: platformInput.trim() || null,
       });
 
-      // Si tenemos el título de otra entrada previa de esta misma serie, lo conservamos
       let knownTitle = '';
       for (const dList of Object.values(spainPremieresMap)) {
         const found = (dList ?? []).find((item) => Number(item.id) === Number(showId) && item.title);
@@ -182,6 +188,7 @@ export default function ShowSeasons({ showId, episodes }: ShowSeasonsProps) {
       {seasons.map(([season, list]) => {
         const isOpen = openSeason === season;
         const seasonPremieres = matchesBySeason.get(season) ?? [];
+        const seasonNote = showId ? (seasonNotesMap[`${showId}-${season}`] ?? '').trim() : '';
 
         return (
           <div key={season} className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
@@ -199,6 +206,12 @@ export default function ShowSeasons({ showId, episodes }: ShowSeasonsProps) {
 
             {isOpen && (
               <div>
+                {seasonNote && (
+                  <div className="border-t border-slate-200 bg-violet-100/80 px-4 py-2.5 text-xs font-semibold text-violet-900 dark:border-slate-700 dark:bg-violet-900/50 dark:text-violet-100">
+                    {seasonNote}
+                  </div>
+                )}
+
                 <ul className="divide-y divide-slate-200 border-t border-slate-200 dark:divide-slate-700 dark:border-slate-700">
                   {list.map((episode) => {
                     const role = episode.role_override ?? 'regular';
