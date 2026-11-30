@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Loader2, Sparkles } from 'lucide-react';
+import { Loader2, Sparkles, Trash2 } from 'lucide-react';
 import CastListEditor from '@/components/CastListEditor';
 import PosterField from '@/components/PosterField';
 import {
@@ -9,7 +9,7 @@ import {
   extractShowExtras,
   formatPlatforms,
 } from '@/lib/format';
-import { updateShow } from '@/lib/admin';
+import { deleteShow, updateShow } from '@/lib/admin';
 import {
   fetchFromTmdbById,
   fetchFromTvmazeById,
@@ -21,12 +21,13 @@ type EditShowFormProps = {
   show: Show;
   onSaved: (updated: ShowListItem) => void;
   onCancel: () => void;
+  onDeleted?: () => void;
 };
 
 const inputClass =
   'w-full rounded-xl border border-slate-200 bg-pastel-cream px-3.5 py-2.5 text-sm text-slate-900 focus:border-pastel-accent focus:outline-none focus:ring-2 focus:ring-pastel-accent/30 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100';
 
-export default function EditShowForm({ show, onSaved, onCancel }: EditShowFormProps) {
+export default function EditShowForm({ show, onSaved, onCancel, onDeleted }: EditShowFormProps) {
   const [tvmazeId, setTvmazeId] = useState(show.tvmaze_id?.toString() ?? '');
   const [tmdbIdInput, setTmdbIdInput] = useState('');
   const [fetchingExternal, setFetchingExternal] = useState(false);
@@ -52,6 +53,7 @@ export default function EditShowForm({ show, onSaved, onCancel }: EditShowFormPr
   const [cast, setCast] = useState<Character[]>(show.characters ?? []);
 
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleAutoFill = async () => {
@@ -89,6 +91,23 @@ export default function EditShowForm({ show, onSaved, onCancel }: EditShowFormPr
       setError(err instanceof Error ? err.message : 'Error al obtener datos.');
     } finally {
       setFetchingExternal(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!window.confirm(`¿Eliminar "${show.title}" del catálogo? Se borrarán también sus episodios.`)) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      await deleteShow(show.id);
+      if (typeof window !== 'undefined') {
+        localStorage.removeItem(`show_custom_${show.id}`);
+        localStorage.removeItem(`serieverse_synced_episodes_${show.id}`);
+      }
+      onDeleted?.();
+    } catch {
+      setError('No se pudo eliminar la serie.');
+      setDeleting(false);
     }
   };
 
@@ -248,18 +267,30 @@ export default function EditShowForm({ show, onSaved, onCancel }: EditShowFormPr
 
       {error && <p role="alert" className="rounded-xl bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700">{error}</p>}
 
-      <div className="flex justify-end gap-3 pt-2">
-        <button type="button" onClick={onCancel} className="rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-200">
-          Cancelar
-        </button>
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
         <button
-          type="submit"
-          disabled={saving}
-          className="flex items-center gap-2 rounded-xl bg-pastel-accent px-5 py-2.5 text-sm font-bold text-white hover:bg-pastel-accentHover disabled:opacity-60"
+          type="button"
+          onClick={handleDelete}
+          disabled={deleting || saving}
+          className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm font-bold text-rose-700 transition hover:bg-rose-100 disabled:opacity-60 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
         >
-          {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-          Guardar cambios
+          {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+          Eliminar
         </button>
+
+        <div className="flex items-center gap-3">
+          <button type="button" onClick={onCancel} className="rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-800">
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            disabled={saving || deleting}
+            className="flex items-center gap-2 rounded-xl bg-pastel-accent px-5 py-2.5 text-sm font-bold text-white hover:bg-pastel-accentHover disabled:opacity-60"
+          >
+            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+            Guardar cambios
+          </button>
+        </div>
       </div>
     </form>
   );
