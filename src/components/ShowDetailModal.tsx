@@ -205,7 +205,7 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin }: Sho
               {isAdmin ? (
                 <AdminEpisodeEditor show={{ id: show.id, title: show.title }} episodes={detail.data?.episodes ?? []} onChanged={detail.reload} />
               ) : (
-                <ShowSeasons episodes={detail.data?.episodes ?? []} />
+                <ShowSeasons showId={show.id} episodes={detail.data?.episodes ?? []} />
               )}
             </section>
           )}
