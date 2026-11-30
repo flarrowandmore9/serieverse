@@ -59,6 +59,10 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin }: Sho
             setEditing(false);
             detail.reload();
           }}
+          onDeleted={() => {
+            setEditing(false);
+            onClose();
+          }}
         />
       )}
 
