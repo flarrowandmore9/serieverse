@@ -13,6 +13,13 @@ export type CatalogQuery = {
   sort: CatalogSort;
 };
 
+export type ExtendedEpisodeRole = EpisodeRole | 'spain_premiere';
+
+export type CalendarEpisodeWithSpain = Omit<CalendarEpisode, 'role'> & {
+  role: ExtendedEpisodeRole;
+  isSpainPremiere?: boolean;
+};
+
 const BLOCKED_MOVIE_TITLES = new Set([
   'a traves de mi ventana',
   'a través de mi ventana',
@@ -51,6 +58,29 @@ export function isTvSeriesOnly(item: any): boolean {
   }
 
   return true;
+}
+
+export function isEpisodeSpainPremiere(tvmazeEpisodeId: number, roleOverride?: string | null): boolean {
+  if (roleOverride === 'spain_premiere') return true;
+  if (typeof window === 'undefined') return false;
+  try {
+    return localStorage.getItem(`serieverse_es_premiere_${tvmazeEpisodeId}`) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setEpisodeSpainPremiere(tvmazeEpisodeId: number, enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (enabled) {
+      localStorage.setItem(`serieverse_es_premiere_${tvmazeEpisodeId}`, '1');
+    } else {
+      localStorage.removeItem(`serieverse_es_premiere_${tvmazeEpisodeId}`);
+    }
+  } catch {
+    // Ignorar errores de localStorage
+  }
 }
 
 export function matchesNetworkOrPlatform(show: ShowListItem, selectedFilter: string): boolean {
@@ -190,7 +220,7 @@ export async function fetchPlatformOptions(): Promise<{ us: string[]; es: string
   };
 }
 
-export async function fetchCalendarEpisodes(start: string, end: string): Promise<CalendarEpisode[]> {
+export async function fetchCalendarEpisodes(start: string, end: string): Promise<CalendarEpisodeWithSpain[]> {
   const { data, error } = await supabase
     .from('episodes')
     .select(
@@ -219,7 +249,17 @@ export async function fetchCalendarEpisodes(start: string, end: string): Promise
   const roleById = new Map(
     ((roles ?? []) as { tvmaze_episode_id: number; episode_role: EpisodeRole }[]).map((row) => [row.tvmaze_episode_id, row.episode_role]),
   );
-  return episodes.map((episode) => ({ ...episode, role: roleById.get(episode.tvmaze_episode_id) ?? 'regular' }));
+  return episodes.map((episode) => {
+    const esPremiere = isEpisodeSpainPremiere(episode.tvmaze_episode_id, episode.role_override);
+    const resolvedRole: ExtendedEpisodeRole = esPremiere
+      ? 'spain_premiere'
+      : (roleById.get(episode.tvmaze_episode_id) ?? 'regular');
+    return {
+      ...episode,
+      role: resolvedRole,
+      isSpainPremiere: esPremiere,
+    };
+  });
 }
 
 export const SPECIAL_TAG_LABELS: Record<NonNullable<SpecialTag>, string> = {
