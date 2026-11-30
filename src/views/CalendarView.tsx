@@ -23,6 +23,7 @@ type SpainPremiereEntry = {
 };
 
 type SpainPremieresMap = Record<string, SpainPremiereEntry[]>;
+type LegendFilterType = EpisodeRole | 'spain_premiere' | null;
 
 const SPAIN_PREMIERES_SETTING_KEY = 'spain_premieres';
 const WEEKDAYS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
@@ -78,6 +79,7 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
   const todayDate = parseIsoDate(today);
   const [cursor, setCursor] = useState({ year: todayDate.getFullYear(), month: todayDate.getMonth() });
   const [selectedDay, setSelectedDay] = useState<string | null>(today);
+  const [activeFilter, setActiveFilter] = useState<LegendFilterType>(null);
   const [editor, setEditor] = useState<{ episode: CalendarEpisode | null } | null>(null);
   const [esFormOpen, setEsFormOpen] = useState(false);
   const [esShowSearch, setEsShowSearch] = useState<string>('');
@@ -137,18 +139,35 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
   const episodesByDay = useMemo(() => {
     const map = new Map<string, CalendarEpisode[]>();
     for (const episode of calendar.data ?? []) {
+      if (activeFilter && activeFilter !== 'spain_premiere' && episode.role !== activeFilter) {
+        continue;
+      }
+      if (activeFilter === 'spain_premiere') {
+        continue;
+      }
       const list = map.get(episode.airdate) ?? [];
       list.push(episode);
       map.set(episode.airdate, list);
     }
     return map;
-  }, [calendar.data]);
+  }, [calendar.data, activeFilter]);
+
+  const filteredSpainPremieresByDay = useMemo(() => {
+    if (activeFilter && activeFilter !== 'spain_premiere') {
+      return {} as SpainPremieresMap;
+    }
+    return spainPremieresByDay;
+  }, [spainPremieresByDay, activeFilter]);
 
   const cells = useMemo(() => buildMonthGrid(cursor.year, cursor.month), [cursor]);
   const monthLabel = new Date(cursor.year, cursor.month, 1).toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
   const selectedEpisodes = selectedDay ? (episodesByDay.get(selectedDay) ?? []) : [];
-  const selectedSpainPremieres = selectedDay ? (spainPremieresByDay[selectedDay] ?? []) : [];
+  const selectedSpainPremieres = selectedDay ? (filteredSpainPremieresByDay[selectedDay] ?? []) : [];
   const years = Array.from({ length: YEAR_SPAN * 2 + 1 }, (_, index) => todayDate.getFullYear() - YEAR_SPAN + index);
+
+  const toggleFilter = (filter: Exclude<LegendFilterType, null>) => {
+    setActiveFilter((prev) => (prev === filter ? null : filter));
+  };
 
   const shiftMonth = (delta: number) => {
     setCursor((prev) => {
@@ -294,17 +313,53 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
             </div>
           </div>
 
-          <ul className="mb-4 flex flex-wrap gap-x-4 gap-y-2 text-xs font-medium text-slate-600 dark:text-slate-300">
-            {ROLE_LEGEND.map((item) => (
-              <li key={item.role} className="flex items-center gap-1.5">
-                <span className={`h-2.5 w-2.5 rounded-full ${item.dot}`} />
-                {item.label}
-              </li>
-            ))}
-            <li className="flex items-center gap-1.5">
-              <span className={`h-2.5 w-2.5 rounded-full ${SPAIN_PREMIERE_DOT}`} />
-              Estreno en España
+          <ul className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs font-medium text-slate-600 dark:text-slate-300">
+            {ROLE_LEGEND.map((item) => {
+              const isActive = activeFilter === item.role;
+              return (
+                <li key={item.role}>
+                  <button
+                    type="button"
+                    onClick={() => toggleFilter(item.role)}
+                    aria-pressed={isActive}
+                    className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 transition ${
+                      isActive
+                        ? 'bg-slate-900 text-white shadow-sm dark:bg-white dark:text-slate-900'
+                        : 'hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <span className={`h-2.5 w-2.5 rounded-full ${item.dot}`} />
+                    {item.label}
+                  </button>
+                </li>
+              );
+            })}
+            <li>
+              <button
+                type="button"
+                onClick={() => toggleFilter('spain_premiere')}
+                aria-pressed={activeFilter === 'spain_premiere'}
+                className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 transition ${
+                  activeFilter === 'spain_premiere'
+                    ? 'bg-violet-700 text-white shadow-sm'
+                    : 'hover:bg-violet-50 dark:hover:bg-violet-950/40'
+                }`}
+              >
+                <span className={`h-2.5 w-2.5 rounded-full ${SPAIN_PREMIERE_DOT}`} />
+                Estreno en España
+              </button>
             </li>
+            {activeFilter && (
+              <li>
+                <button
+                  type="button"
+                  onClick={() => setActiveFilter(null)}
+                  className="rounded-full px-2 py-1 text-[11px] font-semibold text-pastel-accent underline-offset-4 hover:underline"
+                >
+                  Ver todos
+                </button>
+              </li>
+            )}
           </ul>
 
           <div className="grid grid-cols-7 gap-1 pb-2 text-center text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
@@ -321,7 +376,7 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
               {cells.map((iso, index) => {
                 if (!iso) return <div key={`empty-${index}`} className="min-h-20 rounded-xl sm:min-h-24" />;
                 const dayEpisodes = episodesByDay.get(iso) ?? [];
-                const daySpainPremieres = spainPremieresByDay[iso] ?? [];
+                const daySpainPremieres = filteredSpainPremieresByDay[iso] ?? [];
                 const totalItems = dayEpisodes.length + daySpainPremieres.length;
                 const isToday = iso === today;
                 const isPast = iso < today;
