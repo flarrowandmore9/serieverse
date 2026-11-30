@@ -7,10 +7,17 @@ import { useAsyncData } from '@/hooks/useAsyncData';
 import { useToday } from '@/hooks/useToday';
 import { fetchCalendarEpisodes, SPECIAL_TAG_LABELS, SPECIAL_TAG_STYLES } from '@/lib/catalog';
 import { formatDate, monthBounds, parseIsoDate, toIsoDate } from '@/lib/format';
-import type { CalendarEpisode, EpisodeRole, SpecialTag } from '@/lib/types';
+import type { CalendarEpisode, EpisodeRole } from '@/lib/types';
 
 type CalendarViewProps = {
   onOpenShow: (showId: number) => void;
+};
+
+type SpainPremiereEntry = {
+  id: number;
+  title: string;
+  poster_url?: string | null;
+  subtitle?: string;
 };
 
 const WEEKDAYS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
@@ -20,15 +27,30 @@ const MONTHS = Array.from({ length: 12 }, (_, index) =>
 const YEAR_SPAN = 10;
 const MAX_CHIPS_PER_DAY = 2;
 
+const SPAIN_PREMIERE_CHIP = 'bg-violet-100 text-violet-800 dark:bg-violet-900/60 dark:text-violet-100';
+const SPAIN_PREMIERE_DOT = 'bg-violet-400';
+
 const ROLE_LEGEND: { role: EpisodeRole; label: string; chip: string; dot: string }[] = [
   { role: 'regular', label: 'Emisión Normal', chip: 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-100', dot: 'bg-slate-300 dark:bg-slate-500' },
   { role: 'series_premiere', label: 'Estreno Serie', chip: 'bg-sky-100 text-sky-800 dark:bg-sky-900/60 dark:text-sky-100', dot: 'bg-sky-400' },
   { role: 'season_premiere', label: 'Estreno Temporada', chip: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-100', dot: 'bg-emerald-400' },
-    { role: 'mid_season_finale', label: 'Final Mitad Temporada', chip: 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-100', dot: 'bg-amber-400' },
+  { role: 'mid_season_finale', label: 'Final Mitad Temporada', chip: 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-100', dot: 'bg-amber-400' },
   { role: 'season_finale', label: 'Final Temporada', chip: 'bg-rose-100 text-rose-800 dark:bg-rose-900/60 dark:text-rose-100', dot: 'bg-rose-400' },
 ];
 
 const ROLE_CHIP: Record<EpisodeRole, string> = Object.fromEntries(ROLE_LEGEND.map((item) => [item.role, item.chip])) as Record<EpisodeRole, string>;
+
+function readSpainPremieresByDate(): Record<string, SpainPremiereEntry[]> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem('serieverse_es_premieres');
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
 
 function buildMonthGrid(year: number, monthIndex: number): (string | null)[] {
   const firstWeekday = (new Date(year, monthIndex, 1).getDay() + 6) % 7;
@@ -51,6 +73,7 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
 
   const bounds = monthBounds(cursor.year, cursor.month);
   const calendar = useAsyncData(() => fetchCalendarEpisodes(bounds.start, bounds.end), [bounds.start, bounds.end]);
+  const spainPremieresByDay = useMemo(() => readSpainPremieresByDate(), [cursor.year, cursor.month, selectedDay]);
 
   const episodesByDay = useMemo(() => {
     const map = new Map<string, CalendarEpisode[]>();
@@ -65,6 +88,7 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
   const cells = useMemo(() => buildMonthGrid(cursor.year, cursor.month), [cursor]);
   const monthLabel = new Date(cursor.year, cursor.month, 1).toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
   const selectedEpisodes = selectedDay ? (episodesByDay.get(selectedDay) ?? []) : [];
+  const selectedSpainPremieres = selectedDay ? (spainPremieresByDay[selectedDay] ?? []) : [];
   const years = Array.from({ length: YEAR_SPAN * 2 + 1 }, (_, index) => todayDate.getFullYear() - YEAR_SPAN + index);
 
   const shiftMonth = (delta: number) => {
@@ -158,6 +182,10 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
                 {item.label}
               </li>
             ))}
+            <li className="flex items-center gap-1.5">
+              <span className={`h-2.5 w-2.5 rounded-full ${SPAIN_PREMIERE_DOT}`} />
+              Estreno en España
+            </li>
           </ul>
 
           <div className="grid grid-cols-7 gap-1 pb-2 text-center text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
@@ -174,6 +202,8 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
               {cells.map((iso, index) => {
                 if (!iso) return <div key={`empty-${index}`} className="min-h-20 rounded-xl sm:min-h-24" />;
                 const dayEpisodes = episodesByDay.get(iso) ?? [];
+                const daySpainPremieres = spainPremieresByDay[iso] ?? [];
+                const totalItems = dayEpisodes.length + daySpainPremieres.length;
                 const isToday = iso === today;
                 const isPast = iso < today;
                 const isSelected = iso === selectedDay;
@@ -201,7 +231,17 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
                     >
                       {parseIsoDate(iso).getDate()}
                     </span>
-                    {dayEpisodes.slice(0, MAX_CHIPS_PER_DAY).map((episode) => (
+                    {daySpainPremieres.slice(0, MAX_CHIPS_PER_DAY).map((premiere, idx) => (
+                      <span
+                        key={`es-${premiere.id}-${idx}`}
+                        className={`line-clamp-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold sm:text-[11px] ${
+                          isPast ? 'bg-slate-200 text-slate-500 dark:bg-slate-700 dark:text-slate-400' : SPAIN_PREMIERE_CHIP
+                        }`}
+                      >
+                        {premiere.title}
+                      </span>
+                    ))}
+                    {dayEpisodes.slice(0, Math.max(0, MAX_CHIPS_PER_DAY - daySpainPremieres.length)).map((episode) => (
                       <span
                         key={episode.tvmaze_episode_id}
                         className={`line-clamp-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold sm:text-[11px] ${
@@ -211,9 +251,9 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
                         {episode.show.title}
                       </span>
                     ))}
-                    {dayEpisodes.length > MAX_CHIPS_PER_DAY && (
+                    {totalItems > MAX_CHIPS_PER_DAY && (
                       <span className={`text-[10px] font-semibold ${isPast ? 'text-slate-400' : 'text-slate-500 dark:text-slate-400'}`}>
-                        +{dayEpisodes.length - MAX_CHIPS_PER_DAY} más
+                        +{totalItems - MAX_CHIPS_PER_DAY} más
                       </span>
                     )}
                   </button>
@@ -237,10 +277,36 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
               Añadir episodio
             </button>
           )}
-          {calendar.data && selectedDay && selectedEpisodes.length === 0 && (
+          {calendar.data && selectedDay && selectedEpisodes.length === 0 && selectedSpainPremieres.length === 0 && (
             <EmptyState message="No hay episodios programados este día." />
           )}
           <ul className="space-y-3">
+            {selectedSpainPremieres.map((premiere, idx) => (
+              <li key={`es-card-${premiere.id}-${idx}`} className="flex items-stretch gap-2">
+                <button
+                  type="button"
+                  onClick={() => onOpenShow(premiere.id)}
+                  className="flex min-w-0 flex-1 items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
+                >
+                  <div className="flex h-14 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-100 dark:bg-slate-800">
+                    {premiere.poster_url ? (
+                      <img src={premiere.poster_url} alt="" className="h-full w-full object-cover" />
+                    ) : (
+                      <Tv className="h-5 w-5 text-slate-400" />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-bold text-slate-900 dark:text-white">{premiere.title}</p>
+                    {premiere.subtitle && (
+                      <p className="truncate text-xs text-slate-500 dark:text-slate-400">{premiere.subtitle}</p>
+                    )}
+                    <span className={`mt-1 inline-block rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${SPAIN_PREMIERE_CHIP}`}>
+                      Estreno en España
+                    </span>
+                  </div>
+                </button>
+              </li>
+            ))}
             {selectedEpisodes.map((episode) => {
               const legend = ROLE_LEGEND.find((item) => item.role === episode.role);
               return (
