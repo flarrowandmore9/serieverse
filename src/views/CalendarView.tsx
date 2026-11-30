@@ -80,7 +80,10 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
   const [selectedDay, setSelectedDay] = useState<string | null>(today);
   const [editor, setEditor] = useState<{ episode: CalendarEpisode | null } | null>(null);
   const [esFormOpen, setEsFormOpen] = useState(false);
-  const [esShowId, setEsShowId] = useState<string>('');
+  const [esShowSearch, setEsShowSearch] = useState<string>('');
+  const [esSelectedShow, setEsSelectedShow] = useState<ShowListItem | null>(null);
+  const [esShowResults, setEsShowResults] = useState<ShowListItem[]>([]);
+  const [esSearching, setEsSearching] = useState(false);
   const [esDate, setEsDate] = useState<string>(today);
   const [esSeason, setEsSeason] = useState<string>('');
   const [esPlatform, setEsPlatform] = useState<string>('');
@@ -91,10 +94,6 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
   const bounds = monthBounds(cursor.year, cursor.month);
   const calendar = useAsyncData(() => fetchCalendarEpisodes(bounds.start, bounds.end), [bounds.start, bounds.end]);
   const settingsState = useAsyncData(() => fetchAppSettings(), [bounds.start, bounds.end]);
-  const showsState = useAsyncData(
-    () => (isAdmin ? fetchCatalog({ search: '', genre: '', sort: 'all' }, 2000) : Promise.resolve([] as ShowListItem[])),
-    [isAdmin],
-  );
 
   const spainPremieresByDay = useMemo(
     () => parseSpainPremieres(settingsState.data?.[SPAIN_PREMIERES_SETTING_KEY]),
@@ -104,6 +103,36 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
   useEffect(() => {
     setEsDate(selectedDay ?? today);
   }, [selectedDay, today]);
+
+  useEffect(() => {
+    if (!isAdmin || !esFormOpen) return;
+    const term = esShowSearch.trim();
+    if (!term) {
+      setEsShowResults([]);
+      setEsSearching(false);
+      return;
+    }
+
+    let cancelled = false;
+    setEsSearching(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const list = await fetchCatalog({ search: term, genre: '', sort: 'all' }, 30);
+        if (!cancelled) {
+          setEsShowResults(list);
+        }
+      } catch {
+        if (!cancelled) setEsShowResults([]);
+      } finally {
+        if (!cancelled) setEsSearching(false);
+      }
+    }, 200);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [esShowSearch, esFormOpen, isAdmin]);
 
   const episodesByDay = useMemo(() => {
     const map = new Map<string, CalendarEpisode[]>();
@@ -137,9 +166,13 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
   const handleAddSpainPremiere = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setEsError(null);
-    const chosenShow = (showsState.data ?? []).find((s) => String(s.id) === esShowId);
+    const chosenShow =
+      esSelectedShow ??
+      esShowResults.find((s) => s.title.toLowerCase() === esShowSearch.trim().toLowerCase()) ??
+      esShowResults[0];
+
     if (!chosenShow) {
-      setEsError('Selecciona una serie.');
+      setEsError('Escribe y selecciona una serie de las sugerencias.');
       return;
     }
     if (!esDate) {
@@ -161,7 +194,9 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
       });
       nextMap[esDate] = list;
       await upsertAppSetting(SPAIN_PREMIERES_SETTING_KEY, JSON.stringify(nextMap));
-      setEsShowId('');
+      setEsShowSearch('');
+      setEsSelectedShow(null);
+      setEsShowResults([]);
       setEsSeason('');
       setEsPlatform('');
       setEsFormOpen(false);
@@ -384,21 +419,53 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
                   <X className="h-4 w-4" />
                 </button>
               </div>
-              <label className="block space-y-1">
-                <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Serie</span>
-                <select
-                  value={esShowId}
-                  onChange={(e) => setEsShowId(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-pastel-cream px-2.5 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                >
-                  <option value="">Selecciona una serie...</option>
-                  {(showsState.data ?? []).map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
+
+              <div className="relative space-y-1">
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Serie (escribe para buscar)</span>
+                  <input
+                    type="text"
+                    value={esShowSearch}
+                    onChange={(e) => {
+                      setEsShowSearch(e.target.value);
+                      setEsSelectedShow(null);
+                    }}
+                    placeholder="Ej: Grey's Anatomy"
+                    className="w-full rounded-xl border border-slate-200 bg-pastel-cream px-2.5 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                </label>
+
+                {esSearching && (
+                  <p className="text-[11px] text-slate-400">Buscando series...</p>
+                )}
+
+                {!esSelectedShow && esShowResults.length > 0 && (
+                  <ul
+                    role="listbox"
+                    className="max-h-44 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-md dark:divide-slate-800 dark:border-slate-700 dark:bg-slate-900"
+                  >
+                    {esShowResults.map((s) => (
+                      <li key={s.id}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEsSelectedShow(s);
+                            setEsShowSearch(s.title);
+                            setEsShowResults([]);
+                          }}
+                          className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs transition hover:bg-violet-50 dark:hover:bg-slate-800"
+                        >
+                          <span className="flex h-7 w-5 shrink-0 items-center justify-center overflow-hidden rounded bg-slate-100 dark:bg-slate-800">
+                            {s.poster_url && <img src={s.poster_url} alt="" className="h-full w-full object-cover" />}
+                          </span>
+                          <span className="min-w-0 flex-1 truncate font-semibold text-slate-900 dark:text-white">{s.title}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
               <div className="grid grid-cols-2 gap-2">
                 <label className="block space-y-1">
                   <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Fecha</span>
