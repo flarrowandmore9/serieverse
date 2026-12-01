@@ -327,8 +327,8 @@ async function seedNewTmdbDiscoverShows(supabase: ReturnType<typeof createClient
   if (!tmdbApiKey) return;
 
   const [esResults, usResults] = await Promise.all([
-    discoverTmdbShowsByRegion(tmdbApiKey, "ES", 2),
-    discoverTmdbShowsByRegion(tmdbApiKey, "US", 2),
+    discoverTmdbShowsByRegion(tmdbApiKey, "ES", 80.000),
+    discoverTmdbShowsByRegion(tmdbApiKey, "US", 80.000),
   ]);
 
   const byTmdbId = new Map<number, any>();
