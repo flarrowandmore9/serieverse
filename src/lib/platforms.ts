@@ -71,6 +71,10 @@ const ALIAS_MAP: Record<string, string> = {
   'peacock': 'Peacock',
   'peacock tv': 'Peacock',
   'skyshowtime': 'SkyShowtime',
+  'axn': 'AXN',
+  'axn españa': 'AXN',
+  'axn espana': 'AXN',
+  'axn spain': 'AXN',
 
   // España
   'rtve': 'RTVE Play',

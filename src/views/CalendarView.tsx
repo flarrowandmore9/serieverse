@@ -6,7 +6,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useAsyncData } from '@/hooks/useAsyncData';
 import { useToday } from '@/hooks/useToday';
 import { fetchAppSettings, upsertAppSetting } from '@/lib/admin';
-import { fetchCalendarEpisodes, fetchCatalog, SPECIAL_TAG_LABELS, SPECIAL_TAG_STYLES } from '@/lib/catalog';
+import { fetchCalendarEpisodes, fetchCatalog, SPECIAL_TAG_LABELS, SPECIAL_TAG_STYLES, type CalendarEpisodeWithSpain } from '@/lib/catalog';
 import { formatDate, monthBounds, parseIsoDate, toIsoDate } from '@/lib/format';
 import type { CalendarEpisode, EpisodeRole, ShowListItem } from '@/lib/types';
 
@@ -137,7 +137,7 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
   }, [esShowSearch, esFormOpen, isAdmin]);
 
   const episodesByDay = useMemo(() => {
-    const map = new Map<string, CalendarEpisode[]>();
+    const map = new Map<string, CalendarEpisodeWithSpain[]>();
     for (const episode of calendar.data ?? []) {
       if (activeFilter && activeFilter !== 'spain_premiere' && episode.role !== activeFilter) {
         continue;
@@ -419,7 +419,7 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
                       <span
                         key={episode.tvmaze_episode_id}
                         className={`line-clamp-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold sm:text-[11px] ${
-                          isPast ? 'bg-slate-200 text-slate-500 dark:bg-slate-700 dark:text-slate-400' : episode.special_tag ? SPECIAL_TAG_STYLES[episode.special_tag] : ROLE_CHIP[episode.role]
+                          isPast ? 'bg-slate-200 text-slate-500 dark:bg-slate-700 dark:text-slate-400' : episode.special_tag ? SPECIAL_TAG_STYLES[episode.special_tag] : (ROLE_CHIP as Record<string, string>)[episode.role]
                         }`}
                       >
                         {episode.show.title}
@@ -629,7 +629,7 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
                         {episode.name ? ` · ${episode.name}` : ''}
                       </p>
                       {legend && legend.role !== 'regular' && (
-                        <span className={`mt-1 inline-block rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${ROLE_CHIP[episode.role]}`}>
+                        <span className={`mt-1 inline-block rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${(ROLE_CHIP as Record<string, string>)[episode.role]}`}>
                           {legend.label}
                         </span>
                       )}
@@ -644,7 +644,7 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
                     <button
                       type="button"
                       aria-label={`Editar episodio de ${episode.show.title}`}
-                      onClick={() => setEditor({ episode })}
+                      onClick={() => setEditor({ episode: { ...episode, role: episode.role === 'spain_premiere' ? 'regular' : episode.role } })}
                       className="flex w-10 shrink-0 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-500 shadow-sm transition hover:bg-pastel-rose hover:text-pastel-accent dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
                     >
                       <Pencil className="h-4 w-4" />
