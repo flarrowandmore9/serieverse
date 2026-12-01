@@ -153,7 +153,7 @@ export async function addShow(showData: Record<string, any>) {
     }
   }
 
-  const payload = {
+  const payload: Record<string, any> = {
     ...safeShowData,
     ...extraData,
     tv_type: safeShowData.tv_type ?? 'scripted',
@@ -221,6 +221,27 @@ export async function updateEpisode(episodeId: number, patch: EpisodePatch): Pro
     .select('tvmaze_episode_id');
   if (error) throw new Error(error.message);
   if (!data?.length) throw new Error('No se actualizó ningún episodio.');
+}
+
+export async function addManualEpisode(input: {
+  showId: number;
+  season: number;
+  number: number;
+  name: string | null;
+  airdate: string | null;
+  runtime: number | null;
+}): Promise<number> {
+  const { data, error } = await supabase.rpc('admin_add_episode', {
+    p_show_id: input.showId,
+    p_season: input.season,
+    p_number: input.number,
+    p_name: input.name,
+    p_airdate: input.airdate,
+    p_runtime: input.runtime,
+    p_episode_type: 'regular',
+  });
+  if (error) throw new Error(error.message);
+  return data as number;
 }
 
 export async function addEpisode(input: NewEpisodeInput): Promise<number> {

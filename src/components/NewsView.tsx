@@ -82,7 +82,7 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
       try {
         const [cardsData, showsData, savedUrl] = await Promise.all([
           fetchCards(),
-          fetchCatalog({ search: '', genre: '', sort: 'title' }, 10000).catch(() => []),
+          fetchCatalog({ search: '', genre: '', sort: 'all' }, 10000).catch(() => []),
           fetchBloggerConfig(),
         ]);
         if (isMounted) {
@@ -187,7 +187,7 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
               season: 'Temporada Actual',
               category: cat,
               network: matchedShow.es_platforms?.[0] || matchedShow.network_name || 'TV',
-              date: matchedShow.first_air_date || pubDate,
+              date: matchedShow.premiered || pubDate,
               posterUrl: matchedShow.poster_url || undefined,
             });
           }
@@ -221,7 +221,7 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
 
         let apiMatches: ShowListItem[] = [];
         if (localMatches.length < 5) {
-          apiMatches = await fetchCatalog({ search: catalogSearchQuery, genre: '', sort: 'title' }, 20).catch(() => []);
+          apiMatches = await fetchCatalog({ search: catalogSearchQuery, genre: '', sort: 'all' }, 20).catch(() => []);
         }
 
         const combined = [...localMatches, ...apiMatches];
@@ -245,7 +245,7 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
     if (show.poster_url) setPosterUrl(show.poster_url);
     const platform = show.es_platforms?.[0] || show.us_platforms?.[0] || show.network_name || '';
     if (platform) setNetwork(platform);
-    if (show.first_air_date) setDate(show.first_air_date);
+    if (show.premiered) setDate(show.premiered);
   };
 
   const handleOpenCreate = () => {

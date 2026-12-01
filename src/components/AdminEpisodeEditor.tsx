@@ -208,9 +208,9 @@ export default function AdminEpisodeEditor({ show, episodes, onChanged }: AdminE
     setSaving(true);
     setError(null);
     try {
-      await updateEpisode(show.id, episode.tvmaze_episode_id, {
+      await updateEpisode(episode.tvmaze_episode_id, {
         name: name.trim() || null,
-        airdate: airdate || null,
+        airdate: airdate || '',
         runtime: runtime.trim() ? Number(runtime) : null,
         role_override: role,
         special_tag: specialTag || null,
@@ -228,7 +228,7 @@ export default function AdminEpisodeEditor({ show, episodes, onChanged }: AdminE
     if (!window.confirm(`¿Eliminar el episodio T${episode.season}·E${episode.number}?`)) return;
     setError(null);
     try {
-      await deleteEpisode(show.id, episode.tvmaze_episode_id);
+      await deleteEpisode(episode.tvmaze_episode_id);
       onChanged();
     } catch {
       setError('No se pudo eliminar el episodio.');

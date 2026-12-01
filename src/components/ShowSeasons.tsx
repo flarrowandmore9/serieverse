@@ -225,8 +225,8 @@ export default function ShowSeasons({ showId, episodes }: ShowSeasonsProps) {
                           {showRoleBadge && (
                             <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${ROLE_STYLES[role]}`}>{ROLE_LABELS[role]}</span>
                           )}
-                          {showSpecialBadge && episode.special_tag !== null && (
-                            <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${SPECIAL_TAG_STYLES[episode.special_tag]}`}>{SPECIAL_TAG_LABELS[episode.special_tag]}</span>
+                          {showSpecialBadge && episode.special_tag != null && (
+                            <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${SPECIAL_TAG_STYLES[episode.special_tag!]}`}>{SPECIAL_TAG_LABELS[episode.special_tag!]}</span>
                           )}
                         </div>
                         <span className="shrink-0 text-xs text-slate-500">
