@@ -189,6 +189,7 @@ export default function ShowSeasons({ showId, episodes }: ShowSeasonsProps) {
         const isOpen = openSeason === season;
         const seasonPremieres = matchesBySeason.get(season) ?? [];
         const seasonNote = showId ? (seasonNotesMap[`${showId}-${season}`] ?? '').trim() : '';
+        const hasCustomNote = Boolean(seasonNote);
 
         return (
           <div key={season} className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
@@ -206,7 +207,7 @@ export default function ShowSeasons({ showId, episodes }: ShowSeasonsProps) {
 
             {isOpen && (
               <div>
-                {seasonNote && (
+                {hasCustomNote && (
                   <div className="border-t border-slate-200 bg-violet-100/80 px-4 py-2.5 text-xs font-semibold text-violet-900 dark:border-slate-700 dark:bg-violet-900/50 dark:text-violet-100">
                     {seasonNote}
                   </div>
@@ -238,30 +239,31 @@ export default function ShowSeasons({ showId, episodes }: ShowSeasonsProps) {
                   })}
                 </ul>
 
-                {(seasonPremieres.length > 0 || isAdmin) && (
+                {(!hasCustomNote && seasonPremieres.length > 0 || isAdmin) && (
                   <div className="space-y-2.5 border-t border-slate-200 bg-slate-50/70 px-4 py-3 dark:border-slate-700 dark:bg-slate-800/40">
-                    {seasonPremieres.map((match) => (
-                      <div
-                        key={`${match.dateIso}-${match.indexInDay}`}
-                        className="flex items-center justify-between gap-2 rounded-xl bg-violet-100/90 px-3 py-2 text-xs text-violet-900 dark:bg-violet-900/50 dark:text-violet-100"
-                      >
-                        <p className="font-semibold">
-                          Estreno en España: <span className="font-bold">{formatDate(match.dateIso)}</span>
-                          {match.entry.platform ? ` en ${match.entry.platform}` : ''}
-                        </p>
-                        {isAdmin && (
-                          <button
-                            type="button"
-                            disabled={saving}
-                            onClick={() => handleDeletePremiere(match)}
-                            aria-label="Eliminar estreno en España de esta temporada"
-                            className="rounded-lg p-1 text-violet-800 transition hover:bg-violet-200/70 dark:text-violet-200 dark:hover:bg-violet-800/60"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    ))}
+                    {!hasCustomNote &&
+                      seasonPremieres.map((match) => (
+                        <div
+                          key={`${match.dateIso}-${match.indexInDay}`}
+                          className="flex items-center justify-between gap-2 rounded-xl bg-violet-100/90 px-3 py-2 text-xs text-violet-900 dark:bg-violet-900/50 dark:text-violet-100"
+                        >
+                          <p className="font-semibold">
+                            Estreno en España: <span className="font-bold">{formatDate(match.dateIso)}</span>
+                            {match.entry.platform ? ` en ${match.entry.platform}` : ''}
+                          </p>
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() => handleDeletePremiere(match)}
+                              aria-label="Eliminar estreno en España de esta temporada"
+                              className="rounded-lg p-1 text-violet-800 transition hover:bg-violet-200/70 dark:text-violet-200 dark:hover:bg-violet-800/60"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      ))}
 
                     {isAdmin && showId && (
                       <div>
