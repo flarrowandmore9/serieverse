@@ -30,7 +30,7 @@ const CHOICES: Record<Region, Record<Category, Choice[]>> = {
       { label: 'Telecinco', names: ['Telecinco', 'Telencinco'] },
       { label: 'La Sexta', names: ['La Sexta'], hideIfEmpty: true },
       { label: 'AXN', names: ['AXN'] },
-      { label: 'FOX (España)', names: ['FOX (España)', 'FOX España'] },
+      { label: 'FOX (España)', names: ['FOX (España)', 'FOX España', 'FOX'] },
     ],
     platforms: [
       { label: 'RTVE Play', names: ['RTVE', 'RTVE Play'] },
@@ -66,7 +66,6 @@ const CHOICES: Record<Region, Record<Category, Choice[]>> = {
       { label: 'Apple TV', names: ['Apple TV', 'Apple TV+'] },
       { label: 'Paramount', names: ['Paramount', 'Paramount+', 'Paramount Plus', 'Paramount Network'] },
       { label: 'Peacock', names: ['Peacock', 'Universal'] },
-      { label: 'AMC+', names: ['AMC+', 'AMC Plus'] },
     ],
   },
 };

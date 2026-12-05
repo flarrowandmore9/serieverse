@@ -130,19 +130,16 @@ export async function fetchShow(showId: number): Promise<Show | null> {
   return data as Show | null;
 }
 
-const EPISODE_COLUMNS = 'tvmaze_episode_id, season, number, name, airdate, runtime, episode_type, role_override, special_tag';
-
-async function queryEpisodes(showId: number, columns: string) {
-  return supabase.from('episodes').select(columns).eq('show_id', showId).order('season').order('number');
-}
-
 export async function fetchEpisodes(showId: number): Promise<Episode[]> {
   try {
-    // Con sinopsis; si la columna aún no existe en la base de datos, se piden sin ella.
-    let { data, error } = await queryEpisodes(showId, `${EPISODE_COLUMNS}, overview_es`);
-    if (error) ({ data, error } = await queryEpisodes(showId, EPISODE_COLUMNS));
+    const { data, error } = await supabase
+      .from('episodes')
+      .select('tvmaze_episode_id, season, number, name, airdate, runtime, episode_type, role_override, special_tag')
+      .eq('show_id', showId)
+      .order('season')
+      .order('number');
     if (error) throw new Error(error.message);
-    if (data && data.length > 0) return data as unknown as Episode[];
+    if (data && data.length > 0) return data as Episode[];
   } catch {
     // Continúa al respaldo local si existe
   }

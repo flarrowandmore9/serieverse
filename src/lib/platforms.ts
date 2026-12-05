@@ -111,41 +111,14 @@ export function normalizePlatformOrNetwork(rawName?: string | null): string | nu
   const key = cleaned.toLowerCase();
   if (ALIAS_MAP[key]) return ALIAS_MAP[key];
 
-  // Coincidencia parcial: gana el alias que aparece antes en el texto y, a igualdad,
-  // el más largo. Así "Starz Amazon Channel" -> Starz, "AMC+ Amazon Channel" -> AMC+
-  // y "SkyShowtime Spain" -> SkyShowtime (y no Showtime).
-  let best: { index: number; length: number; canonical: string } | null = null;
   for (const [aliasKey, canonical] of Object.entries(ALIAS_MAP)) {
-    if (aliasKey.length < 3) continue;
-    const index = key.indexOf(aliasKey);
-    if (index === -1) continue;
-    if (!best || index < best.index || (index === best.index && aliasKey.length > best.length)) {
-      best = { index, length: aliasKey.length, canonical };
+    if (key.includes(aliasKey) && aliasKey.length >= 3) {
+      return canonical;
     }
   }
-  if (best) return best.canonical;
 
   return cleaned;
 }
-
-/**
- * IDs de proveedores de TMDB cuyo nombre público no coincide con el nombre canónico
- * que usa SerieVerse. Compartido entre la app y la función de sincronización.
- */
-export const TMDB_PROVIDER_NAMES: Record<number, string> = {
-  8: 'Netflix',
-  119: 'Prime Video',
-  337: 'Disney+',
-  350: 'Apple TV',
-  531: 'Paramount+',
-  1773: 'SkyShowtime',
-  149: 'Movistar Plus+',
-  63: 'Filmin',
-  384: 'HBO Max',
-  15: 'Hulu',
-  386: 'Peacock',
-  528: 'AMC+',
-};
 
 export function normalizeList(values?: (string | null | undefined)[] | null): string[] {
   if (!Array.isArray(values)) return [];
