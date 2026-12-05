@@ -25,10 +25,10 @@ const CATEGORIES: { value: EpisodeRole | ''; label: string }[] = [
 
 const SPECIAL_TAGS: { value: SpecialTag; label: string }[] = [
   { value: null, label: 'Episodio normal' },
-  { value: 'crossover', label: 'Crossover' },
+  { value: 'special', label: 'Episodio Especial' },
   { value: 'halloween', label: 'Episodio Halloween' },
   { value: 'christmas', label: 'Episodio Navidad' },
-  { value: 'special', label: 'Episodio Especial' },
+  { value: 'crossover', label: 'Crossover' },  
 ];
 
 const inputClass = 'w-full rounded-xl border border-slate-200 bg-pastel-cream px-3.5 py-2.5 text-sm text-slate-900 focus:border-pastel-accent focus:outline-none focus:ring-2 focus:ring-pastel-accent/30 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100';
