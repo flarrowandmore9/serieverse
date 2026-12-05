@@ -1,15 +1,20 @@
-import { useState } from 'react';
-import { Info, Layers, Pencil, Plus, Star, Tv } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Info, Layers, Pencil, Play, Plus, Star, Tv } from 'lucide-react';
 import Modal from '@/components/Modal';
 import ListToggle from '@/components/ListToggle';
 import AdminEpisodeEditor from '@/components/AdminEpisodeEditor';
 import ShowSeasons from '@/components/ShowSeasons';
+import { BulkWatchButton } from '@/components/WatchControls';
 import EditShowForm from '@/components/EditShowForm';
 import { ErrorState, LoadingState } from '@/components/PageStates';
 import { useAuth } from '@/context/AuthContext';
 import { useAsyncData } from '@/hooks/useAsyncData';
+import { useToday } from '@/hooks/useToday';
+import { useWatched } from '@/hooks/useWatched';
 import { fetchEpisodes, fetchShow } from '@/lib/catalog';
 import { extractShowExtras, formatDate, formatPlatforms, statusLabel } from '@/lib/format';
+import { findTrailerUrl, youtubeSearchUrl } from '@/lib/trailer';
+import { getWatchedStats, hasAired } from '@/lib/watched';
 
 type ShowDetailModalProps = {
   showId: number;
@@ -40,6 +45,38 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin }: Sho
 
   const show = detail.data?.show ?? null;
   const status = statusLabel(show?.tv_status ?? null);
+
+  const today = useToday();
+  const watched = useWatched(showId, onRequireLogin);
+  const allEpisodes = detail.data?.episodes ?? [];
+  const seriesStats = getWatchedStats(allEpisodes, watched.isWatched, today);
+  const toggleSeries = () => {
+    if (seriesStats.complete) {
+      void watched.setEpisodes(allEpisodes.map((ep) => ep.tvmaze_episode_id), false);
+    } else {
+      const pending = allEpisodes
+        .filter((ep) => hasAired(ep, today) && !watched.isWatched(ep.tvmaze_episode_id))
+        .map((ep) => ep.tvmaze_episode_id);
+      void watched.setEpisodes(pending, true);
+    }
+  };
+
+  // Tráiler oficial: el guardado en la base de datos o, si falta, el que devuelve TMDB.
+  // Mientras no se encuentre, el botón lleva a una búsqueda en YouTube.
+  const [trailerUrl, setTrailerUrl] = useState<string | null>(null);
+  useEffect(() => {
+    setTrailerUrl(null);
+    if (!show) return;
+    let cancelled = false;
+    findTrailerUrl(show).then((url) => {
+      if (!cancelled) setTrailerUrl(url);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // Solo depende de la serie cargada
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [show?.id]);
 
   const extracted = extractShowExtras(show?.synopsis_es);
   const savedCustom = typeof window !== 'undefined' ? JSON.parse(localStorage.getItem(`show_custom_${showId}`) || '{}') : {};
@@ -130,6 +167,18 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin }: Sho
 
               <div className="flex flex-wrap items-center gap-3">
                 <ListToggle showId={show.id} onRequireLogin={onRequireLogin} />
+                <a
+                  href={trailerUrl ?? youtubeSearchUrl(show.title)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-800 transition hover:border-pastel-accent hover:text-pastel-accent dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                >
+                  <Play className="h-4 w-4 fill-current" />
+                  {trailerUrl ? 'Ver tráiler oficial' : 'Buscar tráiler'}
+                </a>
+                {allEpisodes.length > 0 && (
+                  <BulkWatchButton stats={seriesStats} scope="serie" onToggle={toggleSeries} busy={watched.busy} size="md" />
+                )}
                 {show.rating !== null && (
                   <span className="flex items-center gap-1 rounded-xl bg-amber-50 px-3 py-2 text-sm font-bold text-amber-600 ring-1 ring-amber-200 dark:bg-amber-900/30 dark:ring-amber-800">
                     <Star className="h-4 w-4 fill-current" />
@@ -147,6 +196,7 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin }: Sho
                   </button>
                 )}
               </div>
+              {watched.error && <p role="alert" className="text-sm text-rose-700">{watched.error}</p>}
             </div>
           </div>
 
@@ -223,9 +273,10 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin }: Sho
                   episodes={detail.data?.episodes ?? []}
                   onChanged={detail.reload}
                   openAddSignal={openAddEpisodeSignal}
+                  watched={watched}
                 />
               ) : (
-                <ShowSeasons showId={show.id} episodes={detail.data?.episodes ?? []} />
+                <ShowSeasons showId={show.id} episodes={detail.data?.episodes ?? []} watched={watched} />
               )}
             </section>
           )}

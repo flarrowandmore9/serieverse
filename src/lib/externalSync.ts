@@ -1,5 +1,5 @@
 import { supabase } from '@/lib/supabase';
-import { normalizeList, normalizePlatformOrNetwork } from '@/lib/platforms';
+import { normalizeList, normalizePlatformOrNetwork, TMDB_PROVIDER_NAMES } from '@/lib/platforms';
 import type { Character } from '@/lib/types';
 
 export type SyncedEpisodePayload = {
@@ -33,19 +33,6 @@ export type SyncedShowData = {
   episodes: Omit<SyncedEpisodePayload, 'show_id'>[];
 };
 
-const TMDB_PROVIDER_NAMES: Record<number, string> = {
-  8: 'Netflix',
-  119: 'Prime Video',
-  337: 'Disney+',
-  350: 'Apple TV',
-  531: 'Paramount+',
-  1773: 'SkyShowtime',
-  149: 'Movistar Plus+',
-  63: 'Filmin',
-  384: 'HBO Max',
-  15: 'Hulu',
-  386: 'Peacock',
-};
 
 export async function fetchFromTmdbById(tmdbId: number): Promise<SyncedShowData> {
   const apiKey = import.meta.env.VITE_TMDB_API_KEY;
@@ -153,7 +140,8 @@ export async function fetchFromTvmazeById(tvmazeId: number): Promise<SyncedShowD
       airdate: String(e.airdate),
       runtime: e.runtime ? Number(e.runtime) : null,
       episode_type: e.type ? String(e.type) : 'regular',
-      overview_es: null,
+      // Respaldo en inglés (TVMaze); se sustituye por la de TMDB en español si existe
+      overview_es: e.summary ? String(e.summary).replace(/<[^>]*>/g, '').trim() || null : null,
     }));
 
   // Si la serie tiene imdb_id y hay clave de TMDB, intentamos enriquecer sinopsis en español y plataformas
@@ -229,20 +217,25 @@ export async function saveSyncedEpisodes(
     airdate: ep.airdate,
     runtime: ep.runtime,
     episode_type: ep.episode_type,
+    overview_es: ep.overview_es ?? null,
   }));
 
-  // 1. Intento directo con upsert
-  let directFailed = false;
-  for (let i = 0; i < rows.length; i += 100) {
-    const batch = rows.slice(i, i + 100);
-    const { error } = await supabase
-      .from('episodes')
-      .upsert(batch, { onConflict: 'tvmaze_episode_id' });
-    if (error) {
-      directFailed = true;
-      break;
+  // 1. Intento directo con upsert (con sinopsis; si la columna aún no existe, sin ella)
+  const upsertAll = async (withOverview: boolean) => {
+    for (let i = 0; i < rows.length; i += 100) {
+      const batch = rows.slice(i, i + 100).map((row) => {
+        if (withOverview) return row;
+        const { overview_es: _omit, ...rest } = row;
+        return rest;
+      });
+      const { error } = await supabase
+        .from('episodes')
+        .upsert(batch, { onConflict: 'tvmaze_episode_id' });
+      if (error) return false;
     }
-  }
+    return true;
+  };
+  const directFailed = !(await upsertAll(true)) && !(await upsertAll(false));
 
   if (!directFailed) return;
 

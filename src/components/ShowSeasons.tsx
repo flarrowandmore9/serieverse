@@ -3,13 +3,19 @@ import { ChevronDown, Plus, Trash2 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useAsyncData } from '@/hooks/useAsyncData';
 import { fetchAppSettings, upsertAppSetting } from '@/lib/admin';
+import ExpandableText from '@/components/ExpandableText';
+import { BulkWatchButton, EpisodeWatchToggle } from '@/components/WatchControls';
+import { useToday } from '@/hooks/useToday';
+import type { WatchedController } from '@/hooks/useWatched';
 import { formatDate } from '@/lib/format';
 import { SPECIAL_TAG_LABELS, SPECIAL_TAG_STYLES } from '@/lib/catalog';
+import { getWatchedStats, hasAired } from '@/lib/watched';
 import type { Episode, EpisodeRole } from '@/lib/types';
 
 type ShowSeasonsProps = {
   showId?: number;
   episodes: Episode[];
+  watched: WatchedController;
 };
 
 type SpainPremiereEntry = {
@@ -61,8 +67,9 @@ function parseJsonMap<T extends Record<string, any>>(raw: string | undefined | n
   }
 }
 
-export default function ShowSeasons({ showId, episodes }: ShowSeasonsProps) {
+export default function ShowSeasons({ showId, episodes, watched }: ShowSeasonsProps) {
   const { isAdmin } = useAuth();
+  const today = useToday();
   const settingsState = useAsyncData(() => fetchAppSettings(), [showId]);
 
   const seasons = useMemo(() => {
@@ -215,28 +222,56 @@ export default function ShowSeasons({ showId, episodes }: ShowSeasonsProps) {
           </div>
         ) : null;
 
+        const seasonStats = getWatchedStats(list, watched.isWatched, today);
+        const toggleSeason = () => {
+          if (seasonStats.complete) {
+            void watched.setEpisodes(list.map((ep) => ep.tvmaze_episode_id), false);
+          } else {
+            const pending = list
+              .filter((ep) => hasAired(ep, today) && !watched.isWatched(ep.tvmaze_episode_id))
+              .map((ep) => ep.tvmaze_episode_id);
+            void watched.setEpisodes(pending, true);
+          }
+        };
+
         const episodesList = (
           <ul className="divide-y divide-slate-200 border-t border-slate-200 dark:divide-slate-700 dark:border-slate-700">
             {list.map((episode) => {
               const role = episode.role_override ?? 'regular';
               const showRoleBadge = role !== 'regular';
               const showSpecialBadge = episode.special_tag !== null && episode.special_tag !== undefined;
+              const episodeId = episode.tvmaze_episode_id;
+              const isWatched = watched.isWatched(episodeId);
+              const overview = episode.overview_es?.trim();
               return (
-                <li key={episode.tvmaze_episode_id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
-                  <div className="truncate text-xs font-bold text-slate-900 dark:text-white">
-                    <span className="shrink-0 mr-1.5 font-bold text-pastel-accent">E{episode.number}</span>
-                    <span className="truncate text-xs font-bold text-slate-900 dark:text-white">{episode.name ?? 'Sin título'}</span>
-                    {showRoleBadge && (
-                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${ROLE_STYLES[role]}`}>{ROLE_LABELS[role]}</span>
-                    )}
-                    {showSpecialBadge && episode.special_tag != null && (
-                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${SPECIAL_TAG_STYLES[episode.special_tag!]}`}>{SPECIAL_TAG_LABELS[episode.special_tag!]}</span>
+                <li key={episodeId} className="flex items-start gap-3 px-4 py-2.5 text-sm">
+                  <EpisodeWatchToggle
+                    checked={isWatched}
+                    aired={hasAired(episode, today)}
+                    episodeLabel={`episodio ${episode.number}`}
+                    onToggle={() => void watched.setEpisodes([episodeId], !isWatched)}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className={`truncate text-xs font-bold ${isWatched ? 'text-slate-400 dark:text-slate-500' : 'text-slate-900 dark:text-white'}`}>
+                        <span className="shrink-0 mr-1.5 font-bold text-pastel-accent">E{episode.number}</span>
+                        <span className="truncate text-xs font-bold">{episode.name ?? 'Sin título'}</span>
+                        {showRoleBadge && (
+                          <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${ROLE_STYLES[role]}`}>{ROLE_LABELS[role]}</span>
+                        )}
+                        {showSpecialBadge && episode.special_tag != null && (
+                          <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${SPECIAL_TAG_STYLES[episode.special_tag!]}`}>{SPECIAL_TAG_LABELS[episode.special_tag!]}</span>
+                        )}
+                      </div>
+                      <span className="shrink-0 text-xs text-slate-500">
+                        {episode.airdate ? formatDate(episode.airdate) : 'Sin fecha'}
+                        {episode.runtime ? ` · ${episode.runtime} min` : ''}
+                      </span>
+                    </div>
+                    {overview && (
+                      <ExpandableText text={overview} className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-400" />
                     )}
                   </div>
-                  <span className="shrink-0 text-xs text-slate-500">
-                    {episode.airdate ? formatDate(episode.airdate) : 'Sin fecha'}
-                    {episode.runtime ? ` · ${episode.runtime} min` : ''}
-                  </span>
                 </li>
               );
             })}
@@ -245,17 +280,18 @@ export default function ShowSeasons({ showId, episodes }: ShowSeasonsProps) {
 
         return (
           <div key={season} className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
-            <button
-              type="button"
-              onClick={() => setOpenSeason(isOpen ? null : season)}
-              aria-expanded={isOpen}
-              className="flex w-full items-center justify-between px-4 py-3 text-left transition hover:bg-pastel-cream/60 dark:hover:bg-slate-800"
-            >
-              <div>
+            <div className="flex items-center gap-2 px-4 py-3 transition hover:bg-pastel-cream/60 dark:hover:bg-slate-800">
+              <button
+                type="button"
+                onClick={() => setOpenSeason(isOpen ? null : season)}
+                aria-expanded={isOpen}
+                className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left"
+              >
                 <p className="text-xs font-black uppercase tracking-wide text-pastel-accent">{headerLabel}</p>
-              </div>
-              <ChevronDown className={`h-4 w-4 text-slate-500 transition-transform duration-300 ${isOpen ? 'rotate-180' : ''}`} />
-            </button>
+                <ChevronDown className={`h-4 w-4 shrink-0 text-slate-500 transition-transform duration-300 ${isOpen ? 'rotate-180' : ''}`} />
+              </button>
+              <BulkWatchButton stats={seasonStats} scope="temporada" onToggle={toggleSeason} busy={watched.busy} />
+            </div>
 
             {isOpen && (
               <div>

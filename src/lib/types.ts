@@ -27,6 +27,8 @@ export type Show = ShowListItem & {
   ended: string | null;
   runtime: number | null;
   characters: Character[] | null;
+  tmdb_id?: number | null;
+  trailer_url?: string | null;
   
 };
 
@@ -42,6 +44,7 @@ export type Episode = {
   episode_type?: string | null;
   role_override?: EpisodeRole | null;
   special_tag?: SpecialTag;
+  overview_es?: string | null;
 };
 
 export type EpisodeRole = 'series_premiere' | 'season_premiere' | 'season_finale' | 'mid_season_finale' | 'regular';

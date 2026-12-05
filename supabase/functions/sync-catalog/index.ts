@@ -1,20 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
-import { normalizeList, normalizePlatformOrNetwork } from "../../../src/lib/platforms.ts";
-
-const TMDB_PROVIDER_MAP: Record<number, string> = {
-  8: "Netflix",
-  119: "Prime Video",
-  337: "Disney+",
-  350: "Apple TV",
-  531: "Paramount+",
-  1773: "SkyShowtime",
-  149: "Movistar Plus+",
-  63: "Filmin",
-  384: "HBO Max",
-  15: "Hulu",
-  386: "Peacock",
-  528: "AMC+",
-};
+import { normalizeList, normalizePlatformOrNetwork, TMDB_PROVIDER_NAMES } from "../../../src/lib/platforms.ts";
+import { pickBestTrailer } from "../../../src/lib/trailerPick.ts";
 
 export async function fetchTmdbWatchProviders(tmdbId: number, apiKey: string) {
   const url = `https://api.themoviedb.org/3/tv/${tmdbId}/watch/providers?api_key=${apiKey}`;
@@ -33,7 +19,7 @@ export async function fetchTmdbWatchProviders(tmdbId: number, apiKey: string) {
     ];
     const names: string[] = [];
     for (const provider of bucket) {
-      const mapped = TMDB_PROVIDER_MAP[provider.provider_id] ?? provider.provider_name;
+      const mapped = TMDB_PROVIDER_NAMES[provider.provider_id] ?? provider.provider_name;
       const norm = normalizePlatformOrNetwork(mapped);
       if (norm) names.push(norm);
     }
@@ -135,7 +121,6 @@ const ES_NETWORKS_AND_PLATFORMS = [
   "AXN",
   "AXN España",
   "AXN Spain",
-  "FOX",
   "FOX España",
   "FOX (España)",
   "FOX Spain",
@@ -172,6 +157,7 @@ type TvmazeEpisode = {
   airdate: string | null;
   runtime: number | null;
   type: string | null;
+  summary?: string | null;
 };
 
 type TvmazeShow = {
@@ -272,23 +258,43 @@ function matchesAnyTarget(value: string | null | undefined, targets: string[]): 
   });
 }
 
+const FOX_RE = /\bfox\b/i;
+const SPAIN_RE = /espa(ñ|n)a|spain/i;
+
+/**
+ * Decide en qué región cuenta una cadena o plataforma. "FOX" a secas es la cadena de
+ * EE. UU.; FOX España se detecta por el país (ES) o porque el nombre lo dice.
+ */
+function classifyChannel(name: string | null | undefined, country?: string | null) {
+  const result: { us: string | null; es: string | null } = { us: null, es: null };
+  if (!name || !name.trim()) return result;
+
+  const countryCode = (country ?? "").trim().toUpperCase();
+  const normalized = (normalizePlatformOrNetwork(name) ?? name).trim();
+
+  if (FOX_RE.test(name)) {
+    if (countryCode === "ES" || SPAIN_RE.test(name)) result.es = "FOX (España)";
+    else if (matchesAnyTarget(name, US_NETWORKS_AND_PLATFORMS)) result.us = normalized;
+    return result;
+  }
+
+  if (matchesAnyTarget(name, US_NETWORKS_AND_PLATFORMS)) result.us = normalized;
+  if (matchesAnyTarget(name, ES_NETWORKS_AND_PLATFORMS)) result.es = normalized;
+  return result;
+}
+
 function buildPlatformFields(
   networkName: string | null,
   extraUs: string[] = [],
   extraEs: string[] = [],
+  country: string | null = null,
 ) {
   const usSet = new Set<string>(normalizeList(extraUs));
   const esSet = new Set<string>(normalizeList(extraEs));
 
-  if (networkName) {
-    const normalizedNet = normalizePlatformOrNetwork(networkName) ?? networkName.trim();
-    if (matchesAnyTarget(networkName, US_NETWORKS_AND_PLATFORMS)) {
-      usSet.add(normalizedNet);
-    }
-    if (matchesAnyTarget(networkName, ES_NETWORKS_AND_PLATFORMS)) {
-      esSet.add(normalizedNet);
-    }
-  }
+  const channel = classifyChannel(networkName, country);
+  if (channel.us) usSet.add(channel.us);
+  if (channel.es) esSet.add(channel.es);
 
   return {
     us_platforms: Array.from(usSet),
@@ -314,47 +320,51 @@ function isLikelyMovieOrNonSeries(tvmazeShow: TvmazeShow | null, tmdbData: any |
   return false;
 }
 
-function isTargetNetworkOrChannel(show: TvmazeShow): boolean {
-  const channelName = show.network?.name ?? show.webChannel?.name ?? null;
-  if (!channelName) return false;
-  return (
-    matchesAnyTarget(channelName, US_NETWORKS_AND_PLATFORMS) ||
-    matchesAnyTarget(channelName, ES_NETWORKS_AND_PLATFORMS)
-  );
+function channelOf(show: TvmazeShow) {
+  const channel = show.network ?? show.webChannel ?? null;
+  return { name: channel?.name ?? null, country: channel?.country?.code ?? null };
 }
 
-async function seedNewTmdbDiscoverShows(supabase: ReturnType<typeof createClient>, tmdbApiKey: string) {
-  if (!tmdbApiKey) return;
+function isTargetNetworkOrChannel(show: TvmazeShow): boolean {
+  const { name, country } = channelOf(show);
+  const channel = classifyChannel(name, country);
+  return Boolean(channel.us || channel.es);
+}
 
-  const [esResults, usResults] = await Promise.all([
-    discoverTmdbShowsByRegion(tmdbApiKey, "ES", 80.000),
-    discoverTmdbShowsByRegion(tmdbApiKey, "US", 80.000),
-  ]);
+const MAX_NEW_SHOWS_PER_RUN = 60;
 
+/** Inserta series nuevas de TMDB sin duplicar por tmdb_id ni por título. */
+async function insertNewTmdbShows(supabase: ReturnType<typeof createClient>, items: any[]): Promise<number> {
   const byTmdbId = new Map<number, any>();
-  for (const item of [...esResults, ...usResults]) {
+  for (const item of items) {
     if (item?.id && item?.name && item?.first_air_date) {
       byTmdbId.set(Number(item.id), item);
     }
   }
+  if (byTmdbId.size === 0) return 0;
 
-  if (byTmdbId.size === 0) return;
-
-  const tmdbIds = Array.from(byTmdbId.keys());
-  const { data: existingRows } = await supabase
+  const { data: existingById } = await supabase
     .from("shows")
     .select("tmdb_id")
-    .in("tmdb_id", tmdbIds);
-
-  const existingSet = new Set<number>(
-    (existingRows ?? [])
-      .map((r: any) => Number(r.tmdb_id))
-      .filter((id: number) => Number.isFinite(id)),
+    .in("tmdb_id", Array.from(byTmdbId.keys()));
+  const knownIds = new Set<number>(
+    (existingById ?? []).map((r: any) => Number(r.tmdb_id)).filter((id: number) => Number.isFinite(id)),
   );
+
+  // Series ya cargadas desde TVMaze que todavía no tienen tmdb_id: se reconocen por el título
+  const titles = Array.from(new Set(Array.from(byTmdbId.values()).map((item) => String(item.name))));
+  const knownTitles = new Set<string>();
+  for (let i = 0; i < titles.length; i += 100) {
+    const { data: existingByTitle } = await supabase
+      .from("shows")
+      .select("title")
+      .in("title", titles.slice(i, i + 100));
+    for (const row of existingByTitle ?? []) knownTitles.add(String((row as any).title).toLowerCase());
+  }
 
   const newRows: any[] = [];
   for (const [id, item] of byTmdbId.entries()) {
-    if (existingSet.has(id)) continue;
+    if (knownIds.has(id) || knownTitles.has(String(item.name).toLowerCase())) continue;
     newRows.push({
       tmdb_id: id,
       title: item.name,
@@ -366,8 +376,200 @@ async function seedNewTmdbDiscoverShows(supabase: ReturnType<typeof createClient
     });
   }
 
-  if (newRows.length > 0) {
-    await supabase.from("shows").insert(newRows.slice(0, 60));
+  const toInsert = newRows.slice(0, MAX_NEW_SHOWS_PER_RUN);
+  if (toInsert.length > 0) await supabase.from("shows").insert(toInsert);
+  return toInsert.length;
+}
+
+async function seedNewTmdbDiscoverShows(supabase: ReturnType<typeof createClient>, tmdbApiKey: string) {
+  if (!tmdbApiKey) return;
+
+  const [esResults, usResults] = await Promise.all([
+    discoverTmdbShowsByRegion(tmdbApiKey, "ES", 80.000),
+    discoverTmdbShowsByRegion(tmdbApiKey, "US", 80.000),
+  ]);
+
+  await insertNewTmdbShows(supabase, [...esResults, ...usResults]);
+}
+
+// Plataformas de streaming que hay que mantener al día. Los IDs de proveedor de TMDB
+// se buscan por nombre en cada región, así no dependen de números fijos.
+const PROVIDER_TARGETS: { region: "US" | "ES"; names: string[] }[] = [
+  { region: "US", names: ["amc+", "amc plus"] },
+  { region: "US", names: ["starz"] },
+  { region: "US", names: ["showtime"] },
+  { region: "US", names: ["paramount+", "paramount plus"] },
+  { region: "US", names: ["peacock", "peacock premium"] },
+  { region: "ES", names: ["movistar plus+", "movistar plus", "movistar+"] },
+  { region: "ES", names: ["skyshowtime"] },
+  { region: "ES", names: ["filmin"] },
+];
+
+const providerIdCache = new Map<string, number | null>();
+
+async function resolveProviderId(region: "US" | "ES", names: string[], tmdbApiKey: string): Promise<number | null> {
+  const cacheKey = `${region}:${names.join("|")}`;
+  if (providerIdCache.has(cacheKey)) return providerIdCache.get(cacheKey) ?? null;
+
+  const data = await fetchTmdb(`/watch/providers/tv?watch_region=${region}`, tmdbApiKey);
+  const providers: any[] = data?.results ?? [];
+  const wanted = names.map((n) => n.toLowerCase());
+  const match = providers.find((p) => wanted.includes(String(p.provider_name ?? "").trim().toLowerCase()));
+  const id = match?.provider_id ? Number(match.provider_id) : null;
+  if (id) providerIdCache.set(cacheKey, id);
+  return id;
+}
+
+async function seedProviderShows(
+  supabase: ReturnType<typeof createClient>,
+  tmdbApiKey: string,
+  slot: number,
+) {
+  if (!tmdbApiKey) return;
+  const target = PROVIDER_TARGETS[slot % PROVIDER_TARGETS.length];
+  const providerId = await resolveProviderId(target.region, target.names, tmdbApiKey);
+  if (!providerId) return;
+
+  const collected: any[] = [];
+  for (let page = 1; page <= 5; page++) {
+    const data = await fetchTmdb(
+      `/discover/tv?watch_region=${target.region}&with_watch_providers=${providerId}` +
+        `&with_watch_monetization_types=${encodeURIComponent("flatrate|free|ads")}` +
+        `&with_type=${encodeURIComponent("0|2|4")}&sort_by=popularity.desc&page=${page}`,
+      tmdbApiKey,
+    );
+    if (!Array.isArray(data?.results) || data.results.length === 0) break;
+    collected.push(...data.results);
+  }
+  await insertNewTmdbShows(supabase, collected);
+}
+
+function isoDateOffset(daysFromToday: number): string {
+  const date = new Date(Date.now() + daysFromToday * 24 * 60 * 60 * 1000);
+  return date.toISOString().slice(0, 10);
+}
+
+/**
+ * Descubre series que se emiten en las cadenas objetivo (AMC, FX, Starz, Freeform, Showtime,
+ * FOX España, Movistar+...) leyendo la parrilla de TVMaze. Cada ejecución mira un día distinto,
+ * así que en unos 56 minutos se recorre la parrilla de las próximas semanas.
+ */
+async function seedScheduleShows(supabase: ReturnType<typeof createClient>, slot: number) {
+  const date = isoDateOffset((slot % 28) - 2);
+  const feeds = [`/schedule?country=US&date=${date}`, `/schedule?country=ES&date=${date}`, `/schedule/web?date=${date}`];
+
+  const rows = new Map<number, any>();
+  for (const feed of feeds) {
+    const res = await fetchTvmaze(feed);
+    if (!res.ok) continue;
+    const items = (await res.json()) as any[];
+    for (const item of Array.isArray(items) ? items : []) {
+      const show = (item?._embedded?.show ?? item?.show) as TvmazeShow | undefined;
+      if (!show?.id || !show.name) continue;
+      const showType = (show.type ?? "").trim().toLowerCase();
+      if (!ALLOWED_TV_SHOW_TYPES.has(showType) || !isTargetNetworkOrChannel(show)) continue;
+      const { name: channelName, country } = channelOf(show);
+      rows.set(show.id, {
+        tvmaze_id: show.id,
+        title: show.name,
+        tv_type: showType,
+        network_name: channelName,
+        ...buildPlatformFields(channelName, [], [], country),
+      });
+    }
+    await sleep(REQUEST_SPACING_MS);
+  }
+  if (rows.size === 0) return;
+
+  // No duplicar series que ya entraron desde TMDB (mismo título y aún sin tvmaze_id):
+  // su sincronización se enlaza sola con TVMaze.
+  const titles = Array.from(new Set(Array.from(rows.values()).map((row) => row.title as string)));
+  const pendingLink = new Set<string>();
+  for (let i = 0; i < titles.length; i += 100) {
+    const { data } = await supabase
+      .from("shows")
+      .select("title")
+      .is("tvmaze_id", null)
+      .in("title", titles.slice(i, i + 100));
+    for (const row of data ?? []) pendingLink.add(String((row as any).title).toLowerCase());
+  }
+
+  const fresh = Array.from(rows.values()).filter((row) => !pendingLink.has(String(row.title).toLowerCase()));
+  for (let i = 0; i < fresh.length; i += BATCH_SIZE) {
+    // ignoreDuplicates: las series ya conocidas no se tocan aquí, las actualiza syncShow
+    await supabase
+      .from("shows")
+      .upsert(fresh.slice(i, i + BATCH_SIZE), { onConflict: "tvmaze_id", ignoreDuplicates: true });
+  }
+}
+
+type TmdbEpisodeInfo = {
+  id: number;
+  season: number;
+  number: number;
+  name: string | null;
+  airdate: string | null;
+  runtime: number | null;
+  overview: string | null;
+};
+
+/** Episodios de TMDB en español (todas las temporadas, de 5 en 5 para no saturar). */
+async function fetchTmdbEpisodes(tmdbId: number, tmdbData: any, apiKey: string): Promise<TmdbEpisodeInfo[]> {
+  const seasonNumbers: number[] = (Array.isArray(tmdbData?.seasons) ? tmdbData.seasons : [])
+    .map((s: any) => s?.season_number)
+    .filter((n: unknown): n is number => Number.isInteger(n) && (n as number) > 0);
+
+  const episodes: TmdbEpisodeInfo[] = [];
+  for (let i = 0; i < seasonNumbers.length; i += 5) {
+    const chunk = seasonNumbers.slice(i, i + 5);
+    const seasons = await Promise.all(chunk.map((n) => fetchTmdb(`/tv/${tmdbId}/season/${n}`, apiKey)));
+    seasons.forEach((seasonData, index) => {
+      for (const ep of seasonData?.episodes ?? []) {
+        if (ep?.episode_number == null) continue;
+        episodes.push({
+          id: Number(ep.id),
+          season: chunk[index],
+          number: Number(ep.episode_number),
+          name: ep.name ? String(ep.name) : null,
+          airdate: ep.air_date ? String(ep.air_date) : null,
+          runtime: ep.runtime ? Number(ep.runtime) : null,
+          overview: ep.overview ? String(ep.overview).trim() || null : null,
+        });
+      }
+    });
+  }
+  return episodes;
+}
+
+// Los episodios que solo existen en TMDB usan IDs <= -1.000.000.000 para no chocar con
+// los de TVMaze (positivos) ni con los creados a mano por la administradora (-1, -2, ...).
+const TMDB_ONLY_EPISODE_OFFSET = 1_000_000_000;
+
+async function upsertEpisodes(supabase: ReturnType<typeof createClient>, rows: Record<string, any>[]) {
+  for (let i = 0; i < rows.length; i += BATCH_SIZE) {
+    const batch = rows.slice(i, i + BATCH_SIZE);
+    let { error } = await supabase.from("episodes").upsert(batch, { onConflict: "tvmaze_episode_id" });
+    if (error && /overview_es/.test(error.message)) {
+      // La migración de sinopsis aún no se ha aplicado: guardamos el resto de datos
+      ({ error } = await supabase
+        .from("episodes")
+        .upsert(batch.map(({ overview_es: _omit, ...rest }) => rest), { onConflict: "tvmaze_episode_id" }));
+    }
+    if (error) throw new Error(`episodios: ${error.message}`);
+  }
+}
+
+async function updateShowRow(supabase: ReturnType<typeof createClient>, showId: number, payload: Record<string, any>) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { error } = await supabase.from("shows").update(payload).eq("id", showId);
+    if (!error) return;
+    if (/trailer_url/.test(error.message) && "trailer_url" in payload) {
+      delete payload.trailer_url; // migración de tráileres aún sin aplicar
+    } else if (/tvmaze_id/.test(error.message) && "tvmaze_id" in payload) {
+      delete payload.tvmaze_id; // otra fila ya tiene ese ID de TVMaze
+    } else {
+      throw new Error(error.message);
+    }
   }
 }
 
@@ -425,19 +627,18 @@ async function syncShow(supabase: ReturnType<typeof createClient>, show: ShowRow
     return;
   }
 
-  const networkName =
-    tmdbData?.networks?.[0]?.name ??
-    tvmazeData?.network?.name ??
-    tvmazeData?.webChannel?.name ??
-    null;
+  const tmdbNetwork = tmdbData?.networks?.[0] ?? null;
+  const tvmazeChannel = tvmazeData ? channelOf(tvmazeData) : { name: null, country: null };
+  const networkName = tmdbNetwork?.name ?? tvmazeChannel.name ?? null;
+  const networkCountry = tmdbNetwork ? (tmdbNetwork.origin_country ?? null) : tvmazeChannel.country;
 
-  const platforms = buildPlatformFields(networkName, providers.us, providers.es);
+  const platforms = buildPlatformFields(networkName, providers.us, providers.es, networkCountry);
 
   const posterUrl = tmdbData?.poster_path
     ? `https://image.tmdb.org/t/p/original${tmdbData.poster_path}`
     : (tvmazeData?.image?.original ?? tvmazeData?.image?.medium ?? null);
 
-  const synopsis = tmdbData?.overview || stripHtml(tvmazeData?.summary) || null;
+  const synopsis = tmdbData?.overview || stripHtml(tvmazeData?.summary ?? null) || null;
   const rating = tmdbData?.vote_average ?? tvmazeData?.rating?.average ?? null;
   const runtime = medianRuntime(episodesData) ?? tvmazeData?.averageRuntime ?? tvmazeData?.runtime ?? null;
   const genres = tmdbData?.genres
@@ -465,18 +666,25 @@ async function syncShow(supabase: ReturnType<typeof createClient>, show: ShowRow
   if (tmdbId) updatePayload.tmdb_id = tmdbId;
   if (tvmazeId) updatePayload.tvmaze_id = tvmazeId;
 
+  if (tmdbId && tmdbApiKey) {
+    const videos = await fetchTmdb(`/tv/${tmdbId}/videos?include_video_language=es,en,null`, tmdbApiKey);
+    const trailerUrl = pickBestTrailer(videos?.results);
+    if (trailerUrl) updatePayload.trailer_url = trailerUrl;
+  }
+
   if (tvmazeData?._embedded?.cast) {
     updatePayload.characters = toCharacters(tvmazeData._embedded.cast);
   }
 
-  const { error: updateError } = await supabase
-    .from("shows")
-    .update(updatePayload)
-    .eq("id", show.id);
+  await updateShowRow(supabase, show.id, updatePayload);
 
-  if (updateError) throw new Error(updateError.message);
+  // Sinopsis de episodios en español (TMDB); la de TVMaze (inglés) solo como respaldo
+  const tmdbEpisodes = tmdbId && tmdbApiKey ? await fetchTmdbEpisodes(tmdbId, tmdbData, tmdbApiKey) : [];
 
   if (episodesData.length > 0) {
+    const overviewByEpisode = new Map(
+      tmdbEpisodes.filter((ep) => ep.overview).map((ep) => [`${ep.season}-${ep.number}`, ep.overview as string]),
+    );
     const episodes = episodesData
       .filter((e) => e.season !== null && e.number !== null && e.airdate)
       .map((e) => ({
@@ -488,13 +696,34 @@ async function syncShow(supabase: ReturnType<typeof createClient>, show: ShowRow
         airdate: e.airdate!,
         runtime: e.runtime,
         episode_type: e.type,
+        overview_es: overviewByEpisode.get(`${e.season}-${e.number}`) ?? stripHtml(e.summary ?? null),
       }));
 
     if (episodes.length > 0) {
+      await upsertEpisodes(supabase, episodes);
+      // Ya hay datos de TVMaze: se retiran los episodios "solo TMDB" que hubiera antes
       await supabase
         .from("episodes")
-        .upsert(episodes, { onConflict: "tvmaze_episode_id" });
+        .delete()
+        .eq("show_id", show.id)
+        .lte("tvmaze_episode_id", -TMDB_ONLY_EPISODE_OFFSET);
     }
+  } else if (tmdbEpisodes.length > 0) {
+    // Serie que TVMaze no conoce (p. ej. producciones de Filmin o Movistar+): episodios desde TMDB
+    const episodes = tmdbEpisodes
+      .filter((ep) => ep.airdate && Number.isFinite(ep.id))
+      .map((ep) => ({
+        tvmaze_episode_id: -(TMDB_ONLY_EPISODE_OFFSET + ep.id),
+        show_id: show.id,
+        season: ep.season,
+        number: ep.number,
+        name: ep.name,
+        airdate: ep.airdate!,
+        runtime: ep.runtime,
+        episode_type: "regular",
+        overview_es: ep.overview,
+      }));
+    if (episodes.length > 0) await upsertEpisodes(supabase, episodes);
   }
 }
 
@@ -522,13 +751,13 @@ async function discover(
     for (const show of shows) {
       const showType = (show.type ?? "").trim().toLowerCase();
       if (ALLOWED_TV_SHOW_TYPES.has(showType) && isTargetNetworkOrChannel(show)) {
-        const channelName = show.network?.name ?? show.webChannel?.name ?? null;
+        const { name: channelName, country } = channelOf(show);
         rows.push({
           tvmaze_id: show.id,
           title: show.name,
           tv_type: showType,
           network_name: channelName,
-          ...buildPlatformFields(channelName),
+          ...buildPlatformFields(channelName, [], [], country),
         });
       }
     }
@@ -548,6 +777,15 @@ async function discover(
 async function syncBatch(supabase: ReturnType<typeof createClient>, tmdbApiKey: string) {
   const started = Date.now();
   await seedNewTmdbDiscoverShows(supabase, tmdbApiKey);
+
+  // Altas automáticas de las plataformas objetivo (una combinación distinta en cada ejecución)
+  const slot = Math.floor(Date.now() / (2 * 60 * 1000));
+  try {
+    await seedProviderShows(supabase, tmdbApiKey, slot);
+    await seedScheduleShows(supabase, slot);
+  } catch (err) {
+    console.error("Siembra por plataformas:", err instanceof Error ? err.message : err);
+  }
 
   const cutoff = new Date(Date.now() - STALE_AFTER_MS).toISOString();
 

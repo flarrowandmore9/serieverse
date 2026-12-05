@@ -8,8 +8,13 @@ import {
   updateEpisode,
   upsertAppSetting,
 } from '@/lib/admin';
+import ExpandableText from '@/components/ExpandableText';
+import { BulkWatchButton, EpisodeWatchToggle } from '@/components/WatchControls';
+import { useToday } from '@/hooks/useToday';
+import type { WatchedController } from '@/hooks/useWatched';
 import { formatDate } from '@/lib/format';
 import { SPECIAL_TAG_LABELS, SPECIAL_TAG_STYLES } from '@/lib/catalog';
+import { getWatchedStats, hasAired } from '@/lib/watched';
 import type { Episode, EpisodeRole, SpecialTag } from '@/lib/types';
 
 type AdminEpisodeEditorProps = {
@@ -17,6 +22,7 @@ type AdminEpisodeEditorProps = {
   episodes: Episode[];
   onChanged: () => void;
   openAddSignal?: number;
+  watched: WatchedController;
 };
 
 type SeasonNoteMap = Record<string, string>;
@@ -95,7 +101,9 @@ export default function AdminEpisodeEditor({
   episodes,
   onChanged,
   openAddSignal = 0,
+  watched,
 }: AdminEpisodeEditorProps) {
+  const today = useToday();
   const settingsState = useAsyncData(() => fetchAppSettings(), [show.id]);
 
   const seasonNotes = useMemo(
@@ -544,6 +552,17 @@ export default function AdminEpisodeEditor({
           const noteText = (seasonNotes[key] ?? '').trim();
           const position = seasonNotePositions[key] === 'before' ? 'before' : 'after';
           const seasonPremieres = premiereMatchesBySeason.get(season) ?? [];
+          const seasonStats = getWatchedStats(list, watched.isWatched, today);
+          const toggleSeason = () => {
+            if (seasonStats.complete) {
+              void watched.setEpisodes(list.map((ep) => ep.tvmaze_episode_id), false);
+            } else {
+              const pending = list
+                .filter((ep) => hasAired(ep, today) && !watched.isWatched(ep.tvmaze_episode_id))
+                .map((ep) => ep.tvmaze_episode_id);
+              void watched.setEpisodes(pending, true);
+            }
+          };
 
           const noteBanner = noteText ? (
             <div className="border-t border-slate-200 bg-violet-100/80 px-4 py-2.5 text-xs font-semibold text-violet-900 dark:border-slate-700 dark:bg-violet-900/50 dark:text-violet-100">
@@ -557,6 +576,8 @@ export default function AdminEpisodeEditor({
                 const isEditing = editingId === episode.tvmaze_episode_id;
                 const activeRole = episode.role_override ?? 'regular';
                 const roleOption = ROLE_OPTIONS.find((item) => item.value === activeRole);
+                const isWatched = watched.isWatched(episode.tvmaze_episode_id);
+                const overview = episode.overview_es?.trim();
                 return (
                   <li key={episode.tvmaze_episode_id} className="px-4 py-2.5">
                     {isEditing ? (
@@ -620,9 +641,15 @@ export default function AdminEpisodeEditor({
                         </div>
                       </form>
                     ) : (
-                      <div className="flex items-center justify-between gap-3 text-sm">
-                        <div className="min-w-0">
-                          <p className="truncate text-xs font-bold text-slate-900 dark:text-white">
+                      <div className="flex items-start gap-3 text-sm">
+                        <EpisodeWatchToggle
+                          checked={isWatched}
+                          aired={hasAired(episode, today)}
+                          episodeLabel={`episodio ${episode.number}`}
+                          onToggle={() => void watched.setEpisodes([episode.tvmaze_episode_id], !isWatched)}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className={`truncate text-xs font-bold ${isWatched ? 'text-slate-400 dark:text-slate-500' : 'text-slate-900 dark:text-white'}`}>
                             <span className="mr-1.5 text-pastel-accent">E{episode.number}</span>
                             {episode.name ?? 'Sin título'}
                             {roleOption?.badgeClass && (
@@ -640,6 +667,9 @@ export default function AdminEpisodeEditor({
                             {episode.airdate ? formatDate(episode.airdate) : 'Sin fecha'}
                             {episode.runtime ? ` · ${episode.runtime} min` : ''}
                           </p>
+                          {overview && (
+                            <ExpandableText text={overview} className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-400" />
+                          )}
                         </div>
                         <div className="flex shrink-0 items-center gap-1">
                           <button
@@ -684,6 +714,8 @@ export default function AdminEpisodeEditor({
                     className={`h-4 w-4 text-slate-500 transition-transform duration-300 ${isOpen ? 'rotate-180' : ''}`}
                   />
                 </button>
+
+                <BulkWatchButton stats={seasonStats} scope="temporada" onToggle={toggleSeason} busy={watched.busy} />
 
                 <button
                   type="button"
