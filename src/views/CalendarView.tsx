@@ -461,7 +461,7 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
                 className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-violet-300 bg-violet-50/50 px-3 py-2 text-xs font-bold text-violet-800 transition hover:bg-violet-100/70 dark:border-violet-700 dark:bg-violet-950/30 dark:text-violet-200"
               >
                 <Plus className="h-3.5 w-3.5" />
-                Estreno en España
+                Estreno España
               </button>
             </div>
           )}
