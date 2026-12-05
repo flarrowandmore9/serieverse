@@ -811,12 +811,12 @@ export default function AdminEpisodeEditor({
                           Cancelar
                         </button>
                         <button
-                          type="submit"
-                          disabled={savingSeason}
-                          className="rounded-xl bg-pastel-accent px-4 py-1.5 text-xs font-bold text-white hover:bg-pastel-accentHover disabled:opacity-60"
-                        >
-                          {savingSeason ? 'Guardando...' : 'Guardar temporada'}
-                        </button>
+  type="submit"
+  disabled={saving}
+  className="rounded-xl bg-pastel-accent px-4 py-2 text-xs font-bold text-white transition hover:bg-pastel-accentHover disabled:opacity-60"
+>
+  {saving ? 'Guardando...' : 'Guardar episodio'}
+</button>
                       </div>
                     </form>
                   )}
