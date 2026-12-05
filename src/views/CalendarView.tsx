@@ -469,7 +469,7 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
           {isAdmin && esFormOpen && (
             <form onSubmit={handleAddSpainPremiere} className="space-y-3 rounded-2xl border border-violet-200 bg-white p-3.5 shadow-sm dark:border-violet-800 dark:bg-slate-900">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-violet-900 dark:text-violet-200">Nuevo Estreno en España</span>
+                <span className="text-xs font-bold text-violet-900 dark:text-violet-200">Estreno en España</span>
                 <button type="button" onClick={() => setEsFormOpen(false)} aria-label="Cerrar formulario" className="text-slate-400 hover:text-slate-600">
                   <X className="h-4 w-4" />
                 </button>
