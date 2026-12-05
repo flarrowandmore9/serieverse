@@ -190,6 +190,34 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
     }
   };
 
+  const renderRoleFilterItem = (item: (typeof ROLE_LEGEND)[number]) => {
+    const isActive = activeFilter === item.role;
+    return (
+      <li key={item.role}>
+        <button
+          type="button"
+          onClick={() => toggleFilter(item.role)}
+          aria-pressed={isActive}
+          className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 transition ${
+            isActive
+              ? 'bg-slate-900 text-white shadow-sm dark:bg-white dark:text-slate-900'
+              : 'hover:bg-slate-100 dark:hover:bg-slate-800'
+          }`}
+        >
+          <span className={`h-2.5 w-2.5 rounded-full ${item.dot}`} />
+          {item.label}
+        </button>
+      </li>
+    );
+  };
+
+  const earlyRoleItems = ROLE_LEGEND.filter((item) =>
+    ['regular', 'series_premiere', 'season_premiere'].includes(item.role),
+  );
+  const lateRoleItems = ROLE_LEGEND.filter((item) =>
+    ['mid_season_finale', 'season_finale'].includes(item.role),
+  );
+
   return (
     <section className="space-y-8">
       <header className="space-y-2">
@@ -266,26 +294,7 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
           </div>
 
           <ul className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs font-medium text-slate-600 dark:text-slate-300">
-            {ROLE_LEGEND.map((item) => {
-              const isActive = activeFilter === item.role;
-              return (
-                <li key={item.role}>
-                  <button
-                    type="button"
-                    onClick={() => toggleFilter(item.role)}
-                    aria-pressed={isActive}
-                    className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 transition ${
-                      isActive
-                        ? 'bg-slate-900 text-white shadow-sm dark:bg-white dark:text-slate-900'
-                        : 'hover:bg-slate-100 dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    <span className={`h-2.5 w-2.5 rounded-full ${item.dot}`} />
-                    {item.label}
-                  </button>
-                </li>
-              );
-            })}
+            {earlyRoleItems.map(renderRoleFilterItem)}
             <li>
               <button
                 type="button"
@@ -301,6 +310,7 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
                 Estreno España
               </button>
             </li>
+            {lateRoleItems.map(renderRoleFilterItem)}
             {activeFilter && (
               <li>
                 <button
@@ -411,15 +421,15 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
                 className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-pastel-accent/60 px-3 py-2.5 text-sm font-bold text-pastel-accent transition hover:bg-pastel-rose/40"
               >
                 <Plus className="h-4 w-4" />
-                Añadir Episodio
+                Añadir episodio
               </button>
               <button
                 type="button"
                 onClick={() => setEditor({ episode: null, mode: 'spain_premiere' })}
-                className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-pastel-accent/60 px-3 py-2.5 text-sm font-bold text-pastel-accent transition hover:bg-pastel-rose/40"
+                className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-violet-300 bg-violet-50/50 px-3 py-2 text-xs font-bold text-violet-800 transition hover:bg-violet-100/70 dark:border-violet-700 dark:bg-violet-950/30 dark:text-violet-200"
               >
                 <Plus className="h-3.5 w-3.5" />
-                Estreno España
+                Estreno en España
               </button>
             </div>
           )}
