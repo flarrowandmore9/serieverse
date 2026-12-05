@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Info, Layers, Pencil, Star, Tv } from 'lucide-react';
+import { Info, Layers, Pencil, Plus, Star, Tv } from 'lucide-react';
 import Modal from '@/components/Modal';
 import ListToggle from '@/components/ListToggle';
 import AdminEpisodeEditor from '@/components/AdminEpisodeEditor';
@@ -30,6 +30,7 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin }: Sho
   const { isAdmin } = useAuth();
   const [editing, setEditing] = useState(false);
   const [activeTab, setActiveTab] = useState<'info' | 'seasons'>('info');
+  const [openAddEpisodeSignal, setOpenAddEpisodeSignal] = useState(0);
 
   const detail = useAsyncData(async () => {
     const [show, episodes] = await Promise.all([fetchShow(showId), fetchEpisodes(showId)]);
@@ -201,9 +202,28 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin }: Sho
           ) : (
             <section className="space-y-4">
               <h3 className="sr-only">Temporadas</h3>
-              <p className="text-sm text-slate-500 dark:text-slate-400">Consulta el desglose de cada temporada, con las fechas de emisión y la duración real de cada episodio.</p>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-sm text-slate-500 dark:text-slate-400">
+                  Consulta el desglose de cada temporada, con las fechas de emisión y la duración real de cada episodio.
+                </p>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => setOpenAddEpisodeSignal((n) => n + 1)}
+                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-violet-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-violet-700"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Añadir episodio
+                  </button>
+                )}
+              </div>
               {isAdmin ? (
-                <AdminEpisodeEditor show={{ id: show.id, title: show.title }} episodes={detail.data?.episodes ?? []} onChanged={detail.reload} />
+                <AdminEpisodeEditor
+                  show={{ id: show.id, title: show.title }}
+                  episodes={detail.data?.episodes ?? []}
+                  onChanged={detail.reload}
+                  openAddSignal={openAddEpisodeSignal}
+                />
               ) : (
                 <ShowSeasons showId={show.id} episodes={detail.data?.episodes ?? []} />
               )}
