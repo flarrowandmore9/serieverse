@@ -234,7 +234,7 @@ export default function ShowSeasons({ showId, episodes }: ShowSeasonsProps) {
                     )}
                   </div>
                   <span className="shrink-0 text-xs text-slate-500">
-                    {formatDate(episode.airdate)}
+                    {episode.airdate ? formatDate(episode.airdate) : 'Sin fecha'}
                     {episode.runtime ? ` · ${episode.runtime} min` : ''}
                   </span>
                 </li>
