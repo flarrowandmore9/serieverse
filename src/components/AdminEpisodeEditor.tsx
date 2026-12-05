@@ -691,7 +691,7 @@ export default function AdminEpisodeEditor({
                   className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 transition hover:border-pastel-accent hover:text-pastel-accent dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                 >
                   <Pencil className="h-3 w-3" />
-                  Editar temporada
+                  Editar
                 </button>
               </div>
 
