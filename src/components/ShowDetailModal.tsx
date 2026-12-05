@@ -208,13 +208,13 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin }: Sho
                 </p>
                 {isAdmin && (
                   <button
-                    type="button"
-                    onClick={() => setOpenAddEpisodeSignal((n) => n + 1)}
-                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-pastel-accent-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-pastel-accent-700"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Añadir
-                  </button>
+  type="button"
+  onClick={() => setOpenAddEpisodeSignal((n) => n + 1)}
+  className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-pastel-accent px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-pastel-accentHover"
+>
+  <Plus className="h-3.5 w-3.5" />
+  Añadir
+</button>
                 )}
               </div>
               {isAdmin ? (
