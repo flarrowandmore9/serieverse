@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2, Tv } from 'lucide-react';
 import AdminCalendarEditor from '@/components/AdminCalendarEditor';
 import { EmptyState, ErrorState, LoadingState } from '@/components/PageStates';
@@ -117,6 +117,7 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
     mode: 'episode' | 'spain_premiere';
   } | null>(null);
   const { isAdmin } = useAuth();
+  const dayPanelRef = useRef<HTMLElement | null>(null);
 
   const bounds = monthBounds(cursor.year, cursor.month);
   const calendar = useAsyncData(() => fetchCalendarEpisodes(bounds.start, bounds.end), [bounds.start, bounds.end]);
@@ -159,6 +160,15 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
   const selectedSpainPremieres = selectedDay ? (filteredSpainPremieresByDay[selectedDay] ?? []) : [];
   const years = Array.from({ length: YEAR_SPAN * 2 + 1 }, (_, index) => todayDate.getFullYear() - YEAR_SPAN + index);
 
+  const handleSelectDay = (iso: string) => {
+    setSelectedDay(iso);
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      window.setTimeout(() => {
+        dayPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }, 60);
+    }
+  };
+
   const toggleFilter = (filter: Exclude<LegendFilterType, null>) => {
     setActiveFilter((prev) => (prev === filter ? null : filter));
   };
@@ -198,14 +208,14 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
           type="button"
           onClick={() => toggleFilter(item.role)}
           aria-pressed={isActive}
-          className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 transition ${
+          className={`flex items-center gap-1.5 rounded-full px-2 py-1 text-[11px] transition sm:px-2.5 sm:text-xs ${
             isActive
               ? 'bg-slate-900 text-white shadow-sm dark:bg-white dark:text-slate-900'
               : 'hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
-          <span className={`h-2.5 w-2.5 rounded-full ${item.dot}`} />
-          {item.label}
+          <span className={`h-2 w-2 shrink-0 rounded-full sm:h-2.5 sm:w-2.5 ${item.dot}`} />
+          <span>{item.label}</span>
         </button>
       </li>
     );
@@ -219,7 +229,7 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
   );
 
   return (
-    <section className="space-y-8">
+    <section className="space-y-6 sm:space-y-8">
       <header className="space-y-2">
         <p className="text-xs font-bold uppercase tracking-[0.2em] text-pastel-accent">Calendario</p>
         <h1 className="text-2xl font-black capitalize text-slate-900 dark:text-white sm:text-3xl">
@@ -231,24 +241,33 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
       </header>
 
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
-        <div className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
+        <div className="min-w-0 rounded-3xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
+          <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center justify-between gap-2 sm:justify-start">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => shiftMonth(-1)}
+                  aria-label="Mes anterior"
+                  className="flex h-9 w-9 items-center justify-center rounded-full text-slate-600 transition hover:bg-pastel-rose/60 dark:text-slate-300 dark:hover:bg-slate-800 sm:h-10 sm:w-10"
+                >
+                  <ChevronLeft className="h-5 w-5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => shiftMonth(1)}
+                  aria-label="Mes siguiente"
+                  className="flex h-9 w-9 items-center justify-center rounded-full text-slate-600 transition hover:bg-pastel-rose/60 dark:text-slate-300 dark:hover:bg-slate-800 sm:h-10 sm:w-10"
+                >
+                  <ChevronRight className="h-5 w-5" />
+                </button>
+              </div>
               <button
                 type="button"
-                onClick={() => shiftMonth(-1)}
-                aria-label="Mes anterior"
-                className="flex h-10 w-10 items-center justify-center rounded-full text-slate-600 transition hover:bg-pastel-rose/60 dark:text-slate-300 dark:hover:bg-slate-800"
+                onClick={goToToday}
+                className="rounded-xl bg-pastel-accent px-3 py-1.5 text-xs font-bold text-white transition hover:bg-pastel-accentHover sm:hidden"
               >
-                <ChevronLeft className="h-5 w-5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => shiftMonth(1)}
-                aria-label="Mes siguiente"
-                className="flex h-10 w-10 items-center justify-center rounded-full text-slate-600 transition hover:bg-pastel-rose/60 dark:text-slate-300 dark:hover:bg-slate-800"
-              >
-                <ChevronRight className="h-5 w-5" />
+                Hoy
               </button>
             </div>
 
@@ -260,7 +279,7 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
                   setCursor((prev) => ({ ...prev, month: Number(e.target.value) }));
                   setSelectedDay(null);
                 }}
-                className="rounded-xl border border-slate-200 bg-pastel-cream px-3 py-2 text-sm font-semibold capitalize text-slate-800 focus:border-pastel-accent focus:outline-none focus:ring-2 focus:ring-pastel-accent/30 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-pastel-cream px-2.5 py-2 text-xs font-semibold capitalize text-slate-800 focus:border-pastel-accent focus:outline-none focus:ring-2 focus:ring-pastel-accent/30 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 sm:flex-initial sm:px-3 sm:text-sm"
               >
                 {MONTHS.map((name, index) => (
                   <option key={name} value={index}>
@@ -275,7 +294,7 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
                   setCursor((prev) => ({ ...prev, year: Number(e.target.value) }));
                   setSelectedDay(null);
                 }}
-                className="rounded-xl border border-slate-200 bg-pastel-cream px-3 py-2 text-sm font-semibold text-slate-800 focus:border-pastel-accent focus:outline-none focus:ring-2 focus:ring-pastel-accent/30 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                className="rounded-xl border border-slate-200 bg-pastel-cream px-2.5 py-2 text-xs font-semibold text-slate-800 focus:border-pastel-accent focus:outline-none focus:ring-2 focus:ring-pastel-accent/30 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 sm:px-3 sm:text-sm"
               >
                 {years.map((year) => (
                   <option key={year} value={year}>
@@ -286,28 +305,28 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
               <button
                 type="button"
                 onClick={goToToday}
-                className="rounded-xl bg-pastel-accent px-3.5 py-2 text-sm font-bold text-white transition hover:bg-pastel-accentHover"
+                className="hidden rounded-xl bg-pastel-accent px-3.5 py-2 text-sm font-bold text-white transition hover:bg-pastel-accentHover sm:inline-flex"
               >
                 Hoy
               </button>
             </div>
           </div>
 
-          <ul className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs font-medium text-slate-600 dark:text-slate-300">
+          <ul className="mb-4 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 sm:gap-x-3 sm:gap-y-2">
             {earlyRoleItems.map(renderRoleFilterItem)}
             <li>
               <button
                 type="button"
                 onClick={() => toggleFilter('spain_premiere')}
                 aria-pressed={activeFilter === 'spain_premiere'}
-                className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 transition ${
+                className={`flex items-center gap-1.5 rounded-full px-2 py-1 text-[11px] transition sm:px-2.5 sm:text-xs ${
                   activeFilter === 'spain_premiere'
                     ? 'bg-violet-700 text-white shadow-sm'
                     : 'hover:bg-violet-50 dark:hover:bg-violet-950/40'
                 }`}
               >
-                <span className={`h-2.5 w-2.5 rounded-full ${SPAIN_PREMIERE_DOT}`} />
-                Estreno España
+                <span className={`h-2 w-2 shrink-0 rounded-full sm:h-2.5 sm:w-2.5 ${SPAIN_PREMIERE_DOT}`} />
+                <span>Estreno España</span>
               </button>
             </li>
             {lateRoleItems.map(renderRoleFilterItem)}
@@ -324,9 +343,11 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
             )}
           </ul>
 
-          <div className="grid grid-cols-7 gap-1 pb-2 text-center text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+          <div className="grid grid-cols-7 gap-0.5 pb-2 text-center text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 sm:gap-1 sm:text-xs">
             {WEEKDAYS.map((day) => (
-              <span key={day}>{day}</span>
+              <span key={day} className="truncate">
+                {day}
+              </span>
             ))}
           </div>
 
@@ -334,9 +355,9 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
           {calendar.error && <ErrorState message={calendar.error} onRetry={calendar.reload} />}
 
           {calendar.data && (
-            <div className="grid grid-cols-7 gap-1">
+            <div className="grid grid-cols-7 gap-0.5 sm:gap-1">
               {cells.map((iso, index) => {
-                if (!iso) return <div key={`empty-${index}`} className="min-h-20 rounded-xl sm:min-h-24" />;
+                if (!iso) return <div key={`empty-${index}`} className="min-h-14 rounded-lg sm:min-h-24 sm:rounded-xl" />;
                 const dayEpisodes = episodesByDay.get(iso) ?? [];
                 const daySpainPremieres = filteredSpainPremieresByDay[iso] ?? [];
                 const totalItems = dayEpisodes.length + daySpainPremieres.length;
@@ -347,8 +368,8 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
                   <button
                     key={iso}
                     type="button"
-                    onClick={() => setSelectedDay(iso)}
-                    className={`flex min-h-20 flex-col gap-1 rounded-xl border p-1.5 text-left transition sm:min-h-24 sm:p-2 ${
+                    onClick={() => handleSelectDay(iso)}
+                    className={`flex min-h-14 min-w-0 flex-col gap-0.5 rounded-lg border p-1 text-left transition sm:min-h-24 sm:gap-1 sm:rounded-xl sm:p-2 ${
                       isSelected
                         ? 'border-pastel-accent bg-white shadow-sm ring-2 ring-pastel-accent/20 dark:bg-slate-900'
                         : isPast
@@ -357,9 +378,9 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
                     } ${isPast ? 'opacity-70' : ''}`}
                   >
                     <span
-                      className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold ${
+                      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold sm:h-6 sm:w-6 sm:text-xs ${
                         isToday
-                          ? 'bg-pastel-accent text-white ring-2 ring-pastel-accent/40 ring-offset-2 dark:ring-offset-slate-900'
+                          ? 'bg-pastel-accent text-white ring-2 ring-pastel-accent/40 ring-offset-1 dark:ring-offset-slate-900 sm:ring-offset-2'
                           : isPast
                             ? 'text-slate-400 dark:text-slate-500'
                             : 'text-slate-700 dark:text-slate-200'
@@ -370,7 +391,7 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
                     {daySpainPremieres.slice(0, MAX_CHIPS_PER_DAY).map((premiere, idx) => (
                       <span
                         key={`es-${premiere.id}-${idx}`}
-                        className={`line-clamp-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold sm:text-[11px] ${
+                        className={`block truncate rounded px-1 py-0.5 text-[9px] font-semibold leading-tight sm:rounded-md sm:px-1.5 sm:text-[11px] ${
                           isPast
                             ? 'bg-slate-200 text-slate-500 dark:bg-slate-700 dark:text-slate-400'
                             : SPAIN_PREMIERE_CHIP
@@ -382,7 +403,7 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
                     {dayEpisodes.slice(0, Math.max(0, MAX_CHIPS_PER_DAY - daySpainPremieres.length)).map((episode) => (
                       <span
                         key={episode.tvmaze_episode_id}
-                        className={`line-clamp-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold sm:text-[11px] ${
+                        className={`block truncate rounded px-1 py-0.5 text-[9px] font-semibold leading-tight sm:rounded-md sm:px-1.5 sm:text-[11px] ${
                           isPast
                             ? 'bg-slate-200 text-slate-500 dark:bg-slate-700 dark:text-slate-400'
                             : episode.special_tag
@@ -395,7 +416,7 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
                     ))}
                     {totalItems > MAX_CHIPS_PER_DAY && (
                       <span
-                        className={`text-[10px] font-semibold ${
+                        className={`truncate text-[9px] font-semibold sm:text-[10px] ${
                           isPast ? 'text-slate-400' : 'text-slate-500 dark:text-slate-400'
                         }`}
                       >
@@ -409,7 +430,7 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
           )}
         </div>
 
-        <aside className="space-y-4">
+        <aside ref={dayPanelRef} className="min-w-0 space-y-4">
           <h2 className="text-lg font-bold text-slate-900 dark:text-white">
             {selectedDay ? formatDate(selectedDay) : 'Selecciona un día'}
           </h2>
@@ -421,12 +442,12 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
                 className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-pastel-accent/60 px-3 py-2.5 text-sm font-bold text-pastel-accent transition hover:bg-pastel-rose/40"
               >
                 <Plus className="h-4 w-4" />
-                Añadir Episodio
+                Añadir episodio
               </button>
               <button
                 type="button"
                 onClick={() => setEditor({ episode: null, mode: 'spain_premiere' })}
-                className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-pastel-accent/60 px-3 py-2.5 text-sm font-bold text-pastel-accent transition hover:bg-pastel-rose/40"
+                className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-violet-300 bg-violet-50/50 px-3 py-2 text-xs font-bold text-violet-800 transition hover:bg-violet-100/70 dark:border-violet-700 dark:bg-violet-950/30 dark:text-violet-200"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Estreno en España
@@ -445,7 +466,7 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
                   <button
                     type="button"
                     onClick={() => onOpenShow(premiere.id)}
-                    className="flex min-w-0 flex-1 items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
+                    className="flex min-h-[44px] min-w-0 flex-1 items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
                   >
                     <div className="flex h-14 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-100 dark:bg-slate-800">
                       {premiere.poster_url ? (
@@ -471,7 +492,7 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
                       type="button"
                       aria-label={`Eliminar estreno en España de ${premiere.title}`}
                       onClick={() => handleRemoveSpainPremiere(selectedDay, idx)}
-                      className="flex w-10 shrink-0 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-400 shadow-sm transition hover:bg-rose-50 hover:text-rose-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400"
+                      className="flex w-11 shrink-0 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-400 shadow-sm transition hover:bg-rose-50 hover:text-rose-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -486,7 +507,7 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
                   <button
                     type="button"
                     onClick={() => onOpenShow(episode.show.id)}
-                    className="flex min-w-0 flex-1 items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
+                    className="flex min-h-[44px] min-w-0 flex-1 items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
                   >
                     <div className="flex h-14 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-100 dark:bg-slate-800">
                       {episode.show.poster_url ? (
@@ -531,7 +552,7 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
                           mode: 'episode',
                         })
                       }
-                      className="flex w-10 shrink-0 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-500 shadow-sm transition hover:bg-pastel-rose hover:text-pastel-accent dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+                      className="flex w-11 shrink-0 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-500 shadow-sm transition hover:bg-pastel-rose hover:text-pastel-accent dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
                     >
                       <Pencil className="h-4 w-4" />
                     </button>
