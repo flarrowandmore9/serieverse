@@ -1,14 +1,14 @@
-import { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2, Tv } from 'lucide-react';
-import AdminCalendarEditor, { type CalendarEditorMode } from '@/components/AdminCalendarEditor';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2, Tv, X } from 'lucide-react';
+import AdminCalendarEditor from '@/components/AdminCalendarEditor';
 import { EmptyState, ErrorState, LoadingState } from '@/components/PageStates';
 import { useAuth } from '@/context/AuthContext';
 import { useAsyncData } from '@/hooks/useAsyncData';
 import { useToday } from '@/hooks/useToday';
 import { fetchAppSettings, upsertAppSetting } from '@/lib/admin';
-import { fetchCalendarEpisodes, SPECIAL_TAG_LABELS, SPECIAL_TAG_STYLES } from '@/lib/catalog';
+import { fetchCalendarEpisodes, fetchCatalog, SPECIAL_TAG_LABELS, SPECIAL_TAG_STYLES, type CalendarEpisodeWithSpain } from '@/lib/catalog';
 import { formatDate, monthBounds, parseIsoDate, toIsoDate } from '@/lib/format';
-import type { CalendarEpisode, EpisodeRole } from '@/lib/types';
+import type { CalendarEpisode, EpisodeRole, ShowListItem } from '@/lib/types';
 
 type CalendarViewProps = {
   onOpenShow: (showId: number) => void;
@@ -80,7 +80,17 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
   const [cursor, setCursor] = useState({ year: todayDate.getFullYear(), month: todayDate.getMonth() });
   const [selectedDay, setSelectedDay] = useState<string | null>(today);
   const [activeFilter, setActiveFilter] = useState<LegendFilterType>(null);
-  const [editor, setEditor] = useState<{ episode: CalendarEpisode | null; mode: CalendarEditorMode } | null>(null);
+  const [editor, setEditor] = useState<{ episode: CalendarEpisode | null } | null>(null);
+  const [esFormOpen, setEsFormOpen] = useState(false);
+  const [esShowSearch, setEsShowSearch] = useState<string>('');
+  const [esSelectedShow, setEsSelectedShow] = useState<ShowListItem | null>(null);
+  const [esShowResults, setEsShowResults] = useState<ShowListItem[]>([]);
+  const [esSearching, setEsSearching] = useState(false);
+  const [esDate, setEsDate] = useState<string>(today);
+  const [esSeason, setEsSeason] = useState<string>('');
+  const [esPlatform, setEsPlatform] = useState<string>('');
+  const [esSaving, setEsSaving] = useState(false);
+  const [esError, setEsError] = useState<string | null>(null);
   const { isAdmin } = useAuth();
 
   const bounds = monthBounds(cursor.year, cursor.month);
@@ -92,8 +102,42 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
     [settingsState.data],
   );
 
+  useEffect(() => {
+    setEsDate(selectedDay ?? today);
+  }, [selectedDay, today]);
+
+  useEffect(() => {
+    if (!isAdmin || !esFormOpen) return;
+    const term = esShowSearch.trim();
+    if (!term) {
+      setEsShowResults([]);
+      setEsSearching(false);
+      return;
+    }
+
+    let cancelled = false;
+    setEsSearching(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const list = await fetchCatalog({ search: term, genre: '', sort: 'all' }, 30);
+        if (!cancelled) {
+          setEsShowResults(list);
+        }
+      } catch {
+        if (!cancelled) setEsShowResults([]);
+      } finally {
+        if (!cancelled) setEsSearching(false);
+      }
+    }, 200);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [esShowSearch, esFormOpen, isAdmin]);
+
   const episodesByDay = useMemo(() => {
-    const map = new Map<string, CalendarEpisode[]>();
+    const map = new Map<string, CalendarEpisodeWithSpain[]>();
     for (const episode of calendar.data ?? []) {
       if (activeFilter && activeFilter !== 'spain_premiere' && episode.role !== activeFilter) {
         continue;
@@ -136,6 +180,52 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
   const goToToday = () => {
     setCursor({ year: todayDate.getFullYear(), month: todayDate.getMonth() });
     setSelectedDay(today);
+  };
+
+  const handleAddSpainPremiere = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setEsError(null);
+    const chosenShow =
+      esSelectedShow ??
+      esShowResults.find((s) => s.title.toLowerCase() === esShowSearch.trim().toLowerCase()) ??
+      esShowResults[0];
+
+    if (!chosenShow) {
+      setEsError('Escribe y selecciona una serie de las sugerencias.');
+      return;
+    }
+    if (!esDate) {
+      setEsError('Indica una fecha de estreno en España.');
+      return;
+    }
+
+    setEsSaving(true);
+    try {
+      const nextMap: SpainPremieresMap = { ...spainPremieresByDay };
+      const list = [...(nextMap[esDate] ?? [])];
+      const seasonNum = esSeason.trim() ? Number(esSeason.trim()) : null;
+      list.push({
+        id: chosenShow.id,
+        title: chosenShow.title,
+        poster_url: chosenShow.poster_url,
+        season: seasonNum && Number.isInteger(seasonNum) && seasonNum > 0 ? seasonNum : null,
+        platform: esPlatform.trim() || null,
+      });
+      nextMap[esDate] = list;
+      await upsertAppSetting(SPAIN_PREMIERES_SETTING_KEY, JSON.stringify(nextMap));
+      setEsShowSearch('');
+      setEsSelectedShow(null);
+      setEsShowResults([]);
+      setEsSeason('');
+      setEsPlatform('');
+      setEsFormOpen(false);
+      setSelectedDay(esDate);
+      settingsState.reload();
+    } catch {
+      setEsError('No se pudo guardar el estreno en España.');
+    } finally {
+      setEsSaving(false);
+    }
   };
 
   const handleRemoveSpainPremiere = async (dateKey: string, indexToRemove: number) => {
@@ -329,7 +419,7 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
                       <span
                         key={episode.tvmaze_episode_id}
                         className={`line-clamp-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold sm:text-[11px] ${
-                          isPast ? 'bg-slate-200 text-slate-500 dark:bg-slate-700 dark:text-slate-400' : episode.special_tag ? SPECIAL_TAG_STYLES[episode.special_tag] : ROLE_CHIP[episode.role]
+                          isPast ? 'bg-slate-200 text-slate-500 dark:bg-slate-700 dark:text-slate-400' : episode.special_tag ? SPECIAL_TAG_STYLES[episode.special_tag] : (ROLE_CHIP as Record<string, string>)[episode.role]
                         }`}
                       >
                         {episode.show.title}
@@ -355,7 +445,7 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
             <div className="space-y-2">
               <button
                 type="button"
-                onClick={() => setEditor({ episode: null, mode: 'episode' })}
+                onClick={() => setEditor({ episode: null })}
                 className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-pastel-accent/60 px-3 py-2.5 text-sm font-bold text-pastel-accent transition hover:bg-pastel-rose/40"
               >
                 <Plus className="h-4 w-4" />
@@ -363,13 +453,114 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
               </button>
               <button
                 type="button"
-                onClick={() => setEditor({ episode: null, mode: 'spain_premiere' })}
+                onClick={() => {
+                  setEsError(null);
+                  setEsDate(selectedDay ?? today);
+                  setEsFormOpen((prev) => !prev);
+                }}
                 className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-violet-300 bg-violet-50/50 px-3 py-2 text-xs font-bold text-violet-800 transition hover:bg-violet-100/70 dark:border-violet-700 dark:bg-violet-950/30 dark:text-violet-200"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Estreno en España
               </button>
             </div>
+          )}
+
+          {isAdmin && esFormOpen && (
+            <form onSubmit={handleAddSpainPremiere} className="space-y-3 rounded-2xl border border-violet-200 bg-white p-3.5 shadow-sm dark:border-violet-800 dark:bg-slate-900">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-violet-900 dark:text-violet-200">Nuevo Estreno en España</span>
+                <button type="button" onClick={() => setEsFormOpen(false)} aria-label="Cerrar formulario" className="text-slate-400 hover:text-slate-600">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="relative space-y-1">
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Serie (escribe para buscar)</span>
+                  <input
+                    type="text"
+                    value={esShowSearch}
+                    onChange={(e) => {
+                      setEsShowSearch(e.target.value);
+                      setEsSelectedShow(null);
+                    }}
+                    placeholder="Ej: Grey's Anatomy"
+                    className="w-full rounded-xl border border-slate-200 bg-pastel-cream px-2.5 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                </label>
+
+                {esSearching && (
+                  <p className="text-[11px] text-slate-400">Buscando series...</p>
+                )}
+
+                {!esSelectedShow && esShowResults.length > 0 && (
+                  <ul
+                    role="listbox"
+                    className="max-h-44 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-md dark:divide-slate-800 dark:border-slate-700 dark:bg-slate-900"
+                  >
+                    {esShowResults.map((s) => (
+                      <li key={s.id}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEsSelectedShow(s);
+                            setEsShowSearch(s.title);
+                            setEsShowResults([]);
+                          }}
+                          className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs transition hover:bg-violet-50 dark:hover:bg-slate-800"
+                        >
+                          <span className="flex h-7 w-5 shrink-0 items-center justify-center overflow-hidden rounded bg-slate-100 dark:bg-slate-800">
+                            {s.poster_url && <img src={s.poster_url} alt="" className="h-full w-full object-cover" />}
+                          </span>
+                          <span className="min-w-0 flex-1 truncate font-semibold text-slate-900 dark:text-white">{s.title}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Fecha</span>
+                  <input
+                    type="date"
+                    value={esDate}
+                    onChange={(e) => setEsDate(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-pastel-cream px-2.5 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Temporada</span>
+                  <input
+                    type="number"
+                    min={1}
+                    value={esSeason}
+                    onChange={(e) => setEsSeason(e.target.value)}
+                    placeholder="Ej: 23"
+                    className="w-full rounded-xl border border-slate-200 bg-pastel-cream px-2.5 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                </label>
+              </div>
+              <label className="block space-y-1">
+                <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Plataforma / Cadena en España</span>
+                <input
+                  value={esPlatform}
+                  onChange={(e) => setEsPlatform(e.target.value)}
+                  placeholder="Ej: Disney+ España"
+                  className="w-full rounded-xl border border-slate-200 bg-pastel-cream px-2.5 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                />
+              </label>
+              {esError && <p className="text-[11px] font-medium text-rose-600">{esError}</p>}
+              <button
+                type="submit"
+                disabled={esSaving}
+                className="w-full rounded-xl bg-violet-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-violet-700 disabled:opacity-60"
+              >
+                {esSaving ? 'Guardando...' : 'Guardar estreno en España'}
+              </button>
+            </form>
           )}
 
           {calendar.data && selectedDay && selectedEpisodes.length === 0 && selectedSpainPremieres.length === 0 && (
@@ -438,7 +629,7 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
                         {episode.name ? ` · ${episode.name}` : ''}
                       </p>
                       {legend && legend.role !== 'regular' && (
-                        <span className={`mt-1 inline-block rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${ROLE_CHIP[episode.role]}`}>
+                        <span className={`mt-1 inline-block rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${(ROLE_CHIP as Record<string, string>)[episode.role]}`}>
                           {legend.label}
                         </span>
                       )}
@@ -453,7 +644,7 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
                     <button
                       type="button"
                       aria-label={`Editar episodio de ${episode.show.title}`}
-                      onClick={() => setEditor({ episode, mode: 'episode' })}
+                      onClick={() => setEditor({ episode: { ...episode, role: episode.role === 'spain_premiere' ? 'regular' : episode.role } })}
                       className="flex w-10 shrink-0 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-500 shadow-sm transition hover:bg-pastel-rose hover:text-pastel-accent dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
                     >
                       <Pencil className="h-4 w-4" />
@@ -468,13 +659,11 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
       {editor && (
         <AdminCalendarEditor
           episode={editor.episode}
-          mode={editor.mode}
           defaultDate={selectedDay ?? today}
           onClose={() => setEditor(null)}
           onSaved={() => {
             setEditor(null);
             calendar.reload();
-            settingsState.reload();
           }}
         />
       )}
