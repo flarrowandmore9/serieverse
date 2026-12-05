@@ -19,6 +19,9 @@ type AdminEpisodeEditorProps = {
 };
 
 type SeasonNoteMap = Record<string, string>; // clave: `${showId}-${season}` -> mensaje
+type SeasonHeaderMap = Record<string, string>; // clave: `${showId}-${season}` -> texto encabezado
+type SeasonNotePosition = 'before' | 'after';
+type SeasonNotePositionMap = Record<string, SeasonNotePosition>; // clave: `${showId}-${season}`
 
 type SpainPremiereEntry = {
   id: number;
@@ -31,6 +34,8 @@ type SpainPremiereEntry = {
 type SpainPremieresMap = Record<string, SpainPremiereEntry[]>;
 
 const SEASON_NOTES_KEY = 'season_notes';
+const SEASON_HEADERS_KEY = 'season_headers';
+const SEASON_NOTE_POSITIONS_KEY = 'season_note_positions';
 const SPAIN_PREMIERES_KEY = 'spain_premieres';
 
 const ROLE_OPTIONS: { value: EpisodeRole; label: string; badgeClass?: string }[] = [
@@ -85,6 +90,14 @@ export default function AdminEpisodeEditor({ show, episodes, onChanged }: AdminE
     () => parseJsonMap<SeasonNoteMap>(settingsState.data?.[SEASON_NOTES_KEY]),
     [settingsState.data],
   );
+  const seasonHeaders = useMemo(
+    () => parseJsonMap<SeasonHeaderMap>(settingsState.data?.[SEASON_HEADERS_KEY]),
+    [settingsState.data],
+  );
+  const seasonNotePositions = useMemo(
+    () => parseJsonMap<SeasonNotePositionMap>(settingsState.data?.[SEASON_NOTE_POSITIONS_KEY]),
+    [settingsState.data],
+  );
   const spainPremieres = useMemo(
     () => parseJsonMap<SpainPremieresMap>(settingsState.data?.[SPAIN_PREMIERES_KEY]),
     [settingsState.data],
@@ -108,9 +121,11 @@ export default function AdminEpisodeEditor({ show, episodes, onChanged }: AdminE
   const [role, setRole] = useState<EpisodeRole>('regular');
   const [specialTag, setSpecialTag] = useState<'' | NonNullable<SpecialTag>>('');
 
-  // Edición de temporada (mensaje / aviso + estreno en España opcional)
+  // Edición de temporada (encabezado + mensaje de estreno en España + posición antes/después)
   const [editingSeasonNum, setEditingSeasonNum] = useState<number | null>(null);
+  const [seasonHeaderText, setSeasonHeaderText] = useState('');
   const [seasonMessage, setSeasonMessage] = useState('');
+  const [notePosition, setNotePosition] = useState<SeasonNotePosition>('after');
   const [esPremiereDate, setEsPremiereDate] = useState('');
   const [esPlatform, setEsPlatform] = useState('');
   const [savingSeason, setSavingSeason] = useState(false);
@@ -135,14 +150,17 @@ export default function AdminEpisodeEditor({ show, episodes, onChanged }: AdminE
     setError(null);
   };
 
-  const openSeasonEditor = (seasonNum: number) => {
+  const openSeasonEditor = (seasonNum: number, episodeCount: number) => {
     setOpenSeason(seasonNum);
     setEditingId(null);
     setEditingSeasonNum(seasonNum);
     setError(null);
 
     const key = `${show.id}-${seasonNum}`;
+    const defaultHeader = `Temporada ${seasonNum} · ${episodeCount} episodios`;
+    setSeasonHeaderText(seasonHeaders[key] ?? defaultHeader);
     setSeasonMessage(seasonNotes[key] ?? '');
+    setNotePosition(seasonNotePositions[key] === 'before' ? 'before' : 'after');
 
     let foundDate = '';
     let foundPlatform = '';
@@ -160,18 +178,33 @@ export default function AdminEpisodeEditor({ show, episodes, onChanged }: AdminE
     setEsPlatform(foundPlatform);
   };
 
-  const handleSaveSeason = async (event: FormEvent, seasonNum: number) => {
+  const handleSaveSeason = async (event: FormEvent, seasonNum: number, episodeCount: number) => {
     event.preventDefault();
     setSavingSeason(true);
     setError(null);
     try {
-      const nextNotes: SeasonNoteMap = { ...seasonNotes };
-      const noteKey = `${show.id}-${seasonNum}`;
-      const trimmedNote = seasonMessage.trim();
-      if (trimmedNote) nextNotes[noteKey] = trimmedNote;
-      else delete nextNotes[noteKey];
+      const key = `${show.id}-${seasonNum}`;
+      const defaultHeader = `Temporada ${seasonNum} · ${episodeCount} episodios`;
 
+      const nextHeaders: SeasonHeaderMap = { ...seasonHeaders };
+      const trimmedHeader = seasonHeaderText.trim();
+      if (trimmedHeader && trimmedHeader !== defaultHeader) {
+        nextHeaders[key] = trimmedHeader;
+      } else {
+        delete nextHeaders[key];
+      }
+      await upsertAppSetting(SEASON_HEADERS_KEY, JSON.stringify(nextHeaders));
+
+      const nextNotes: SeasonNoteMap = { ...seasonNotes };
+      const trimmedNote = seasonMessage.trim();
+      if (trimmedNote) nextNotes[key] = trimmedNote;
+      else delete nextNotes[key];
       await upsertAppSetting(SEASON_NOTES_KEY, JSON.stringify(nextNotes));
+
+      const nextPositions: SeasonNotePositionMap = { ...seasonNotePositions };
+      if (trimmedNote) nextPositions[key] = notePosition;
+      else delete nextPositions[key];
+      await upsertAppSetting(SEASON_NOTE_POSITIONS_KEY, JSON.stringify(nextPositions));
 
       const nextPremieres: SpainPremieresMap = {};
       for (const [dKey, list] of Object.entries(spainPremieres)) {
@@ -279,13 +312,145 @@ export default function AdminEpisodeEditor({ show, episodes, onChanged }: AdminE
 
   return (
     <div className="space-y-4 rounded-2xl border border-pastel-accent/25 bg-pastel-cream/60 p-4 dark:bg-slate-800/60">
-      {error && <p role="alert" className="rounded-xl bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700">{error}</p>}
+      {error && (
+        <p role="alert" className="rounded-xl bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700">
+          {error}
+        </p>
+      )}
       {seasons.map(([season, list]) => {
         const isOpen = openSeason === season;
-        const noteText = seasonNotes[`${show.id}-${season}`] ?? '';
+        const key = `${show.id}-${season}`;
+        const headerLabel = (seasonHeaders[key] ?? '').trim() || `Temporada ${season} · ${list.length} episodios`;
+        const noteText = (seasonNotes[key] ?? '').trim();
+        const position = seasonNotePositions[key] === 'before' ? 'before' : 'after';
+
+        const noteBanner = noteText ? (
+          <div className="border-t border-slate-200 bg-violet-100/80 px-4 py-2.5 text-xs font-semibold text-violet-900 dark:border-slate-700 dark:bg-violet-900/50 dark:text-violet-100">
+            {noteText}
+          </div>
+        ) : null;
+
+        const episodesList = (
+          <ul className="divide-y divide-slate-200 border-t border-slate-200 dark:divide-slate-700 dark:border-slate-700">
+            {list.map((episode) => {
+              const isEditing = editingId === episode.tvmaze_episode_id;
+              const activeRole = episode.role_override ?? 'regular';
+              const roleOption = ROLE_OPTIONS.find((item) => item.value === activeRole);
+              return (
+                <li key={episode.tvmaze_episode_id} className="px-4 py-2.5">
+                  {isEditing ? (
+                    <form
+                      onSubmit={(e) => handleSave(e, episode)}
+                      className="space-y-3 rounded-xl bg-pastel-cream/70 p-3 dark:bg-slate-800/70"
+                    >
+                      <label className="block space-y-1">
+                        <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Título del episodio</span>
+                        <input value={name} onChange={(e) => setName(e.target.value)} className={inputClass} />
+                      </label>
+                      <div className="grid gap-3 sm:grid-cols-3">
+                        <label className="block space-y-1">
+                          <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Fecha de Emisión</span>
+                          <input type="date" value={airdate} onChange={(e) => setAirdate(e.target.value)} className={inputClass} />
+                        </label>
+                        <label className="block space-y-1">
+                          <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Minutos</span>
+                          <input inputMode="numeric" value={runtime} onChange={(e) => setRuntime(e.target.value)} className={inputClass} />
+                        </label>
+                        <label className="block space-y-1">
+                          <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Categoría</span>
+                          <select value={role} onChange={(e) => setRole(e.target.value as EpisodeRole)} className={inputClass}>
+                            {ROLE_OPTIONS.map((option) => (
+                              <option key={option.value} value={option.value}>
+                                {option.label}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                      <label className="block space-y-1">
+                        <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Etiqueta especial</span>
+                        <select
+                          value={specialTag}
+                          onChange={(e) => setSpecialTag(e.target.value as '' | NonNullable<SpecialTag>)}
+                          className={inputClass}
+                        >
+                          {SPECIAL_TAG_OPTIONS.map((option) => (
+                            <option key={option.value || 'normal'} value={option.value}>
+                              {option.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setEditingId(null)}
+                          className="rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-700"
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={saving}
+                          className="rounded-xl bg-pastel-accent px-4 py-1.5 text-xs font-bold text-white hover:bg-pastel-accentHover disabled:opacity-60"
+                        >
+                          Guardar cambios
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <div className="flex items-center justify-between gap-3 text-sm">
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-bold text-slate-900 dark:text-white">
+                          <span className="mr-1.5 text-pastel-accent">E{episode.number}</span>
+                          {episode.name ?? 'Sin título'}
+                          {roleOption?.badgeClass && (
+                            <span className={`ml-2 inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${roleOption.badgeClass}`}>
+                              {roleOption.label}
+                            </span>
+                          )}
+                          {episode.special_tag && (
+                            <span className={`ml-2 inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${SPECIAL_TAG_STYLES[episode.special_tag]}`}>
+                              {SPECIAL_TAG_LABELS[episode.special_tag]}
+                            </span>
+                          )}
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          {formatDate(episode.airdate)}
+                          {episode.runtime ? ` · ${episode.runtime} min` : ''}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          aria-label={`Editar episodio ${episode.number}`}
+                          onClick={() => startEdit(episode)}
+                          className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition hover:bg-pastel-rose hover:text-pastel-accentHover dark:text-slate-300"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Eliminar episodio ${episode.number}`}
+                          onClick={() => handleDelete(episode)}
+                          className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition hover:bg-rose-50 hover:text-rose-700 dark:text-slate-300"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        );
 
         return (
-          <div key={season} className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
+          <div
+            key={season}
+            className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900"
+          >
             <div className="flex items-center justify-between gap-2 px-4 py-3 transition hover:bg-pastel-cream/60 dark:hover:bg-slate-800">
               <button
                 type="button"
@@ -293,15 +458,15 @@ export default function AdminEpisodeEditor({ show, episodes, onChanged }: AdminE
                 aria-expanded={isOpen}
                 className="flex flex-1 items-center justify-between text-left"
               >
-                <p className="text-xs font-black uppercase tracking-wide text-pastel-accent">
-                  Temporada {season} · {list.length} episodios
-                </p>
-                <ChevronDown className={`h-4 w-4 text-slate-500 transition-transform duration-300 ${isOpen ? 'rotate-180' : ''}`} />
+                <p className="text-xs font-black uppercase tracking-wide text-pastel-accent">{headerLabel}</p>
+                <ChevronDown
+                  className={`h-4 w-4 text-slate-500 transition-transform duration-300 ${isOpen ? 'rotate-180' : ''}`}
+                />
               </button>
 
               <button
                 type="button"
-                onClick={() => openSeasonEditor(season)}
+                onClick={() => openSeasonEditor(season, list.length)}
                 className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 transition hover:border-pastel-accent hover:text-pastel-accent dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
               >
                 <Pencil className="h-3 w-3" />
@@ -313,25 +478,50 @@ export default function AdminEpisodeEditor({ show, episodes, onChanged }: AdminE
               <div>
                 {editingSeasonNum === season && (
                   <form
-                    onSubmit={(e) => handleSaveSeason(e, season)}
+                    onSubmit={(e) => handleSaveSeason(e, season, list.length)}
                     className="space-y-3 border-t border-slate-200 bg-pastel-cream/50 p-4 dark:border-slate-700 dark:bg-slate-800/40"
                   >
                     <p className="text-xs font-bold text-slate-900 dark:text-white">
-                      Información de la Temporada {season}
+                      Editar Temporada {season}
                     </p>
                     <label className="block space-y-1">
                       <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                        Mensaje / Aviso para los usuarios
+                        Texto de temporada y episodios
+                      </span>
+                      <input
+                        type="text"
+                        value={seasonHeaderText}
+                        onChange={(e) => setSeasonHeaderText(e.target.value)}
+                        placeholder={`Temporada ${season} · ${list.length} episodios`}
+                        className={inputClass}
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                        Mensaje de estreno en España
                       </span>
                       <input
                         type="text"
                         value={seasonMessage}
                         onChange={(e) => setSeasonMessage(e.target.value)}
-                        placeholder="Ej: Estreno de la temporada 23 en España el 26 de noviembre en Disney+ España"
+                        placeholder="Ej: Se estrena en España el 26 de noviembre en Disney+ España"
                         className={inputClass}
                       />
                     </label>
-                    <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      <label className="block space-y-1">
+                        <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                          Posición del mensaje
+                        </span>
+                        <select
+                          value={notePosition}
+                          onChange={(e) => setNotePosition(e.target.value as SeasonNotePosition)}
+                          className={inputClass}
+                        >
+                          <option value="before">Antes de la lista de episodios</option>
+                          <option value="after">Después de la lista de episodios</option>
+                        </select>
+                      </label>
                       <label className="block space-y-1">
                         <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                           Fecha Estreno en España (opcional)
@@ -375,118 +565,18 @@ export default function AdminEpisodeEditor({ show, episodes, onChanged }: AdminE
                   </form>
                 )}
 
-                {noteText && (
-                  <div className="border-t border-slate-200 bg-violet-100/80 px-4 py-2.5 text-xs font-semibold text-violet-900 dark:border-slate-700 dark:bg-violet-900/50 dark:text-violet-100">
-                    {noteText}
-                  </div>
-                )}
-
-                <ul className="divide-y divide-slate-200 border-t border-slate-200 dark:divide-slate-700 dark:border-slate-700">
-                  {list.map((episode) => {
-                    const isEditing = editingId === episode.tvmaze_episode_id;
-                    const activeRole = episode.role_override ?? 'regular';
-                    const roleOption = ROLE_OPTIONS.find((item) => item.value === activeRole);
-                    return (
-                      <li key={episode.tvmaze_episode_id} className="px-4 py-2.5">
-                        {isEditing ? (
-                          <form onSubmit={(e) => handleSave(e, episode)} className="space-y-3 rounded-xl bg-pastel-cream/70 p-3 dark:bg-slate-800/70">
-                            <label className="block space-y-1">
-                              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Título del episodio</span>
-                              <input value={name} onChange={(e) => setName(e.target.value)} className={inputClass} />
-                            </label>
-                            <div className="grid gap-3 sm:grid-cols-3">
-                              <label className="block space-y-1">
-                                <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Fecha de Emisión</span>
-                                <input type="date" value={airdate} onChange={(e) => setAirdate(e.target.value)} className={inputClass} />
-                              </label>
-                              <label className="block space-y-1">
-                                <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Minutos</span>
-                                <input inputMode="numeric" value={runtime} onChange={(e) => setRuntime(e.target.value)} className={inputClass} />
-                              </label>
-                              <label className="block space-y-1">
-                                <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Categoría</span>
-                                <select value={role} onChange={(e) => setRole(e.target.value as EpisodeRole)} className={inputClass}>
-                                  {ROLE_OPTIONS.map((option) => (
-                                    <option key={option.value} value={option.value}>
-                                      {option.label}
-                                    </option>
-                                  ))}
-                                </select>
-                              </label>
-                            </div>
-                            <label className="block space-y-1">
-                              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Etiqueta especial</span>
-                              <select
-                                value={specialTag}
-                                onChange={(e) => setSpecialTag(e.target.value as '' | NonNullable<SpecialTag>)}
-                                className={inputClass}
-                              >
-                                {SPECIAL_TAG_OPTIONS.map((option) => (
-                                  <option key={option.value || 'normal'} value={option.value}>
-                                    {option.label}
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
-                            <div className="flex justify-end gap-2">
-                              <button type="button" onClick={() => setEditingId(null)} className="rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-700">
-                                Cancelar
-                              </button>
-                              <button type="submit" disabled={saving} className="rounded-xl bg-pastel-accent px-4 py-1.5 text-xs font-bold text-white hover:bg-pastel-accentHover disabled:opacity-60">
-                                Guardar cambios
-                              </button>
-                            </div>
-                          </form>
-                        ) : (
-                          <div className="flex items-center justify-between gap-3 text-sm">
-                            <div className="min-w-0">
-                              <p className="truncate text-xs font-bold text-slate-900 dark:text-white">
-                                <span className="mr-1.5 text-pastel-accent">E{episode.number}</span>
-                                {episode.name ?? 'Sin título'}
-                                {roleOption?.badgeClass && (
-                                  <span className={`ml-2 inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${roleOption.badgeClass}`}>
-                                    {roleOption.label}
-                                  </span>
-                                )}
-                                {episode.special_tag && (
-                                  <span className={`ml-2 inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${SPECIAL_TAG_STYLES[episode.special_tag]}`}>
-                                    {SPECIAL_TAG_LABELS[episode.special_tag]}
-                                  </span>
-                                )}
-                              </p>
-                              <p className="text-xs text-slate-500">
-                                {formatDate(episode.airdate)}
-                                {episode.runtime ? ` · ${episode.runtime} min` : ''}
-                              </p>
-                            </div>
-                            <div className="flex shrink-0 items-center gap-1">
-                              <button
-                                type="button"
-                                aria-label={`Editar episodio ${episode.number}`}
-                                onClick={() => startEdit(episode)}
-                                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition hover:bg-pastel-rose hover:text-pastel-accentHover dark:text-slate-300"
-                              >
-                                <Pencil className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                aria-label={`Eliminar episodio ${episode.number}`}
-                                onClick={() => handleDelete(episode)}
-                                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition hover:bg-rose-50 hover:text-rose-700 dark:text-slate-300"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
+                {position === 'before' && noteBanner}
+                {episodesList}
+                {position === 'after' && noteBanner}
 
                 {addingSeason === season ? (
-                  <form onSubmit={(e) => handleCreateEpisode(e, season)} className="space-y-3 border-t border-slate-200 bg-pastel-cream/50 p-4 dark:border-slate-700 dark:bg-slate-800/40">
-                    <p className="text-xs font-bold text-slate-900 dark:text-white">Nuevo episodio en Temporada {season}</p>
+                  <form
+                    onSubmit={(e) => handleCreateEpisode(e, season)}
+                    className="space-y-3 border-t border-slate-200 bg-pastel-cream/50 p-4 dark:border-slate-700 dark:bg-slate-800/40"
+                  >
+                    <p className="text-xs font-bold text-slate-900 dark:text-white">
+                      Nuevo episodio en Temporada {season}
+                    </p>
                     <div className="grid gap-3 sm:grid-cols-2">
                       <label className="block space-y-1">
                         <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Número de episodio</span>
