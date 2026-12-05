@@ -421,12 +421,12 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
                 className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-pastel-accent/60 px-3 py-2.5 text-sm font-bold text-pastel-accent transition hover:bg-pastel-rose/40"
               >
                 <Plus className="h-4 w-4" />
-                Añadir episodio
+                Añadir Episodio
               </button>
               <button
                 type="button"
                 onClick={() => setEditor({ episode: null, mode: 'spain_premiere' })}
-                className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-violet-300 bg-violet-50/50 px-3 py-2 text-xs font-bold text-violet-800 transition hover:bg-violet-100/70 dark:border-violet-700 dark:bg-violet-950/30 dark:text-violet-200"
+                className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-pastel-accent/60 px-3 py-2.5 text-sm font-bold text-pastel-accent transition hover:bg-pastel-rose/40"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Estreno en España
