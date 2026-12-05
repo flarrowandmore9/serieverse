@@ -298,7 +298,7 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
                 }`}
               >
                 <span className={`h-2.5 w-2.5 rounded-full ${SPAIN_PREMIERE_DOT}`} />
-                Estreno en España
+                Estreno España
               </button>
             </li>
             {activeFilter && (
