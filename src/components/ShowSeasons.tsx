@@ -22,9 +22,14 @@ type SpainPremiereEntry = {
 
 type SpainPremieresMap = Record<string, SpainPremiereEntry[]>;
 type SeasonNoteMap = Record<string, string>;
+type SeasonHeaderMap = Record<string, string>;
+type SeasonNotePosition = 'before' | 'after';
+type SeasonNotePositionMap = Record<string, SeasonNotePosition>;
 
 const SPAIN_PREMIERES_SETTING_KEY = 'spain_premieres';
 const SEASON_NOTES_SETTING_KEY = 'season_notes';
+const SEASON_HEADERS_SETTING_KEY = 'season_headers';
+const SEASON_NOTE_POSITIONS_SETTING_KEY = 'season_note_positions';
 
 type SeasonPremiereMatch = {
   dateIso: string;
@@ -84,6 +89,16 @@ export default function ShowSeasons({ showId, episodes }: ShowSeasonsProps) {
 
   const seasonNotesMap = useMemo(
     () => parseJsonMap<SeasonNoteMap>(settingsState.data?.[SEASON_NOTES_SETTING_KEY]),
+    [settingsState.data],
+  );
+
+  const seasonHeadersMap = useMemo(
+    () => parseJsonMap<SeasonHeaderMap>(settingsState.data?.[SEASON_HEADERS_SETTING_KEY]),
+    [settingsState.data],
+  );
+
+  const seasonNotePositionsMap = useMemo(
+    () => parseJsonMap<SeasonNotePositionMap>(settingsState.data?.[SEASON_NOTE_POSITIONS_SETTING_KEY]),
     [settingsState.data],
   );
 
@@ -187,9 +202,46 @@ export default function ShowSeasons({ showId, episodes }: ShowSeasonsProps) {
     <div className="space-y-4 rounded-2xl border border-pastel-accent/25 bg-pastel-cream/60 p-4 dark:bg-slate-800/60">
       {seasons.map(([season, list]) => {
         const isOpen = openSeason === season;
+        const key = showId ? `${showId}-${season}` : '';
+        const headerLabel = (key && seasonHeadersMap[key]?.trim()) || `Temporada ${season} · ${list.length} episodios`;
         const seasonPremieres = matchesBySeason.get(season) ?? [];
-        const seasonNote = showId ? (seasonNotesMap[`${showId}-${season}`] ?? '').trim() : '';
+        const seasonNote = key ? (seasonNotesMap[key] ?? '').trim() : '';
         const hasCustomNote = Boolean(seasonNote);
+        const position = key && seasonNotePositionsMap[key] === 'before' ? 'before' : 'after';
+
+        const noteBanner = hasCustomNote ? (
+          <div className="border-t border-slate-200 bg-violet-100/80 px-4 py-2.5 text-xs font-semibold text-violet-900 dark:border-slate-700 dark:bg-violet-900/50 dark:text-violet-100">
+            {seasonNote}
+          </div>
+        ) : null;
+
+        const episodesList = (
+          <ul className="divide-y divide-slate-200 border-t border-slate-200 dark:divide-slate-700 dark:border-slate-700">
+            {list.map((episode) => {
+              const role = episode.role_override ?? 'regular';
+              const showRoleBadge = role !== 'regular';
+              const showSpecialBadge = episode.special_tag !== null && episode.special_tag !== undefined;
+              return (
+                <li key={episode.tvmaze_episode_id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+                  <div className="truncate text-xs font-bold text-slate-900 dark:text-white">
+                    <span className="shrink-0 mr-1.5 font-bold text-pastel-accent">E{episode.number}</span>
+                    <span className="truncate text-xs font-bold text-slate-900 dark:text-white">{episode.name ?? 'Sin título'}</span>
+                    {showRoleBadge && (
+                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${ROLE_STYLES[role]}`}>{ROLE_LABELS[role]}</span>
+                    )}
+                    {showSpecialBadge && episode.special_tag != null && (
+                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${SPECIAL_TAG_STYLES[episode.special_tag!]}`}>{SPECIAL_TAG_LABELS[episode.special_tag!]}</span>
+                    )}
+                  </div>
+                  <span className="shrink-0 text-xs text-slate-500">
+                    {formatDate(episode.airdate)}
+                    {episode.runtime ? ` · ${episode.runtime} min` : ''}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        );
 
         return (
           <div key={season} className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
@@ -200,46 +252,18 @@ export default function ShowSeasons({ showId, episodes }: ShowSeasonsProps) {
               className="flex w-full items-center justify-between px-4 py-3 text-left transition hover:bg-pastel-cream/60 dark:hover:bg-slate-800"
             >
               <div>
-                <p className="text-xs font-black uppercase tracking-wide text-pastel-accent">Temporada {season} · {list.length} episodios </p>
+                <p className="text-xs font-black uppercase tracking-wide text-pastel-accent">{headerLabel}</p>
               </div>
               <ChevronDown className={`h-4 w-4 text-slate-500 transition-transform duration-300 ${isOpen ? 'rotate-180' : ''}`} />
             </button>
 
             {isOpen && (
               <div>
-                {hasCustomNote && (
-                  <div className="border-t border-slate-200 bg-violet-100/80 px-4 py-2.5 text-xs font-semibold text-violet-900 dark:border-slate-700 dark:bg-violet-900/50 dark:text-violet-100">
-                    {seasonNote}
-                  </div>
-                )}
+                {position === 'before' && noteBanner}
+                {episodesList}
+                {position === 'after' && noteBanner}
 
-                <ul className="divide-y divide-slate-200 border-t border-slate-200 dark:divide-slate-700 dark:border-slate-700">
-                  {list.map((episode) => {
-                    const role = episode.role_override ?? 'regular';
-                    const showRoleBadge = role !== 'regular';
-                    const showSpecialBadge = episode.special_tag !== null && episode.special_tag !== undefined;
-                    return (
-                      <li key={episode.tvmaze_episode_id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
-                        <div className="truncate text-xs font-bold text-slate-900 dark:text-white">
-                          <span className="shrink-0 mr-1.5 font-bold text-pastel-accent">E{episode.number}</span>
-                          <span className="truncate text-xs font-bold text-slate-900 dark:text-white">{episode.name ?? 'Sin título'}</span>
-                          {showRoleBadge && (
-                            <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${ROLE_STYLES[role]}`}>{ROLE_LABELS[role]}</span>
-                          )}
-                          {showSpecialBadge && episode.special_tag != null && (
-                            <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${SPECIAL_TAG_STYLES[episode.special_tag!]}`}>{SPECIAL_TAG_LABELS[episode.special_tag!]}</span>
-                          )}
-                        </div>
-                        <span className="shrink-0 text-xs text-slate-500">
-                          {formatDate(episode.airdate)}
-                          {episode.runtime ? ` · ${episode.runtime} min` : ''}
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ul>
-
-                {(!hasCustomNote && seasonPremieres.length > 0 || isAdmin) && (
+                {((!hasCustomNote && seasonPremieres.length > 0) || isAdmin) && (
                   <div className="space-y-2.5 border-t border-slate-200 bg-slate-50/70 px-4 py-3 dark:border-slate-700 dark:bg-slate-800/40">
                     {!hasCustomNote &&
                       seasonPremieres.map((match) => (
