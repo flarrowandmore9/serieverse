@@ -213,7 +213,7 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin }: Sho
                     className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-violet-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-violet-700"
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    Añadir episodio
+                    Añadir
                   </button>
                 )}
               </div>
