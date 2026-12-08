@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Loader2 } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { authRedirect, supabase } from '@/lib/supabase';
 
 const inputClass =
   'w-full rounded-xl border border-slate-200 bg-pastel-cream px-3.5 py-2.5 text-sm text-slate-900 focus:border-pastel-accent focus:outline-none focus:ring-2 focus:ring-pastel-accent/30 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100';
@@ -31,12 +31,12 @@ export default function AccountSecurityForm({ currentEmail }: { currentEmail: st
     }
     setSavingEmail(true);
     setEmailFeedback(null);
-    const { error } = await supabase.auth.updateUser({ email: clean });
+    const { error } = await supabase.auth.updateUser({ email: clean }, { emailRedirectTo: authRedirect() });
     setSavingEmail(false);
     setEmailFeedback(
       error
         ? { type: 'error', text: translateError(error.message) }
-        : { type: 'ok', text: 'Correo actualizado. Se usará en tu próximo inicio de sesión.' },
+        : { type: 'ok', text: 'Te hemos enviado un enlace a la nueva dirección. El cambio se aplica al abrirlo.' },
     );
   };
 

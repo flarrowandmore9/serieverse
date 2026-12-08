@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { ChevronDown, Plus, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, Plus, Trash2 } from 'lucide-react';
+import EpisodeSynopsis from '@/components/EpisodeSynopsis';
+import { fetchSeasonOverviews, fetchTvmazeSummaries, findTmdbId, type Synopsis } from '@/lib/tmdb';
+import { toIsoDate } from '@/lib/format';
 import { useAuth } from '@/context/AuthContext';
 import { useAsyncData } from '@/hooks/useAsyncData';
 import { fetchAppSettings, upsertAppSetting } from '@/lib/admin';
@@ -9,7 +12,12 @@ import type { Episode, EpisodeRole } from '@/lib/types';
 
 type ShowSeasonsProps = {
   showId?: number;
+  tmdbId?: number | null;
+  /** Datos para buscar sinopsis fuera cuando la base de datos aún no las tiene. */
+  showRef?: { tmdb_id?: number | null; tvmaze_id?: number | null; imdb_id?: string | null; title: string; premiered?: string | null };
   episodes: Episode[];
+  watched?: Set<number>;
+  onToggleWatched?: (episodeIds: number[], watched: boolean) => void;
 };
 
 type SpainPremiereEntry = {
@@ -61,7 +69,10 @@ function parseJsonMap<T extends Record<string, any>>(raw: string | undefined | n
   }
 }
 
-export default function ShowSeasons({ showId, episodes }: ShowSeasonsProps) {
+export default function ShowSeasons({ showId, tmdbId, showRef, episodes, watched, onToggleWatched }: ShowSeasonsProps) {
+  const today = toIsoDate(new Date());
+  // Sinopsis que aún no están en la base de datos: se piden a TMDB al abrir la temporada.
+  const [fallbackOverviews, setFallbackOverviews] = useState<Record<string, Synopsis>>({});
   const { isAdmin } = useAuth();
   const settingsState = useAsyncData(() => fetchAppSettings(), [showId]);
 
@@ -194,6 +205,41 @@ export default function ShowSeasons({ showId, episodes }: ShowSeasonsProps) {
     }
   };
 
+  // Episodios de la temporada abierta sin sinopsis en español: se buscan en TMDB (español o inglés)
+  // y en TVMaze. Así se ven aunque la sincronización todavía no haya pasado por esta serie.
+  useEffect(() => {
+    if (openSeason === null) return;
+    const season = openSeason;
+    const list = episodes.filter((e) => e.season === season);
+    if (!list.some((e) => !e.overview || e.overview_lang === 'en')) return;
+    let cancelled = false;
+    const merge = (entries: [string, Synopsis][]) => {
+      if (cancelled || !entries.length) return;
+      setFallbackOverviews((prev) => {
+        const next = { ...prev };
+        for (const [key, value] of entries) {
+          const current = next[key];
+          if (!current || (current.lang === 'en' && value.lang === 'es')) next[key] = value;
+        }
+        return next;
+      });
+    };
+    (async () => {
+      const id = tmdbId ?? (showRef ? await findTmdbId(showRef).catch(() => null) : null);
+      if (id) {
+        const map = await fetchSeasonOverviews(id, season);
+        merge([...map.entries()].map(([number, value]) => [`${season}-${number}`, value]));
+      }
+      if (showRef?.tvmaze_id) {
+        const map = await fetchTvmazeSummaries(showRef.tvmaze_id);
+        merge([...map.entries()].filter(([key]) => key.startsWith(`${season}-`)));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [openSeason, tmdbId, showRef, episodes]);
+
   if (seasons.length === 0) {
     return <p className="text-sm text-slate-500">Todavía no hay episodios cargados para esta serie.</p>;
   }
@@ -203,7 +249,15 @@ export default function ShowSeasons({ showId, episodes }: ShowSeasonsProps) {
       {seasons.map(([season, list]) => {
         const isOpen = openSeason === season;
         const key = showId ? `${showId}-${season}` : '';
-        const headerLabel = (key && seasonHeadersMap[key]?.trim()) || `Temporada ${season} · ${list.length} episodios`;
+        const customLabel = key ? seasonHeadersMap[key]?.trim() : '';
+        const headerLabel = customLabel ? (
+          customLabel
+        ) : (
+          <>
+            Temporada {season}
+            <span className="font-semibold normal-case text-slate-500 dark:text-slate-400"> · {list.length} ep.</span>
+          </>
+        );
         const seasonPremieres = matchesBySeason.get(season) ?? [];
         const seasonNote = key ? (seasonNotesMap[key] ?? '').trim() : '';
         const hasCustomNote = Boolean(seasonNote);
@@ -215,28 +269,65 @@ export default function ShowSeasons({ showId, episodes }: ShowSeasonsProps) {
           </div>
         ) : null;
 
+        const airedIds = list.filter((e) => e.airdate && e.airdate <= today).map((e) => e.tvmaze_episode_id);
+        const seenCount = watched ? airedIds.filter((id) => watched.has(id)).length : 0;
+        const seasonDone = airedIds.length > 0 && seenCount === airedIds.length;
+
         const episodesList = (
           <ul className="divide-y divide-slate-200 border-t border-slate-200 dark:divide-slate-700 dark:border-slate-700">
             {list.map((episode) => {
               const role = episode.role_override ?? 'regular';
-              const showRoleBadge = role !== 'regular';
+              const showRoleBadge = role !== 'regular' && Boolean(ROLE_LABELS[role]);
               const showSpecialBadge = episode.special_tag !== null && episode.special_tag !== undefined;
+              const aired = Boolean(episode.airdate) && episode.airdate <= today;
+              const isSeen = watched?.has(episode.tvmaze_episode_id) ?? false;
+              const fallback = fallbackOverviews[`${episode.season}-${episode.number}`];
+              // Orden: español guardado, español de TMDB, inglés guardado, inglés de fuera.
+              const stored = episode.overview?.trim() ? { text: episode.overview, lang: episode.overview_lang === 'en' ? 'en' : 'es' } : null;
+              const best =
+                stored?.lang === 'es' ? stored : fallback?.lang === 'es' ? fallback : stored ?? fallback ?? null;
+              const synopsis = best?.text ?? null;
+              const synopsisLang = best?.lang ?? null;
               return (
-                <li key={episode.tvmaze_episode_id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
-                  <div className="truncate text-xs font-bold text-slate-900 dark:text-white">
-                    <span className="shrink-0 mr-1.5 font-bold text-pastel-accent">E{episode.number}</span>
-                    <span className="truncate text-xs font-bold text-slate-900 dark:text-white">{episode.name ?? 'Sin título'}</span>
-                    {showRoleBadge && (
-                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${ROLE_STYLES[role]}`}>{ROLE_LABELS[role]}</span>
-                    )}
-                    {showSpecialBadge && episode.special_tag != null && (
-                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${SPECIAL_TAG_STYLES[episode.special_tag!]}`}>{SPECIAL_TAG_LABELS[episode.special_tag!]}</span>
-                    )}
+                <li key={episode.tvmaze_episode_id} className="flex gap-3 px-4 py-2.5 text-sm">
+                  {onToggleWatched && (
+                    <button
+                      type="button"
+                      disabled={!aired}
+                      onClick={() => onToggleWatched([episode.tvmaze_episode_id], !isSeen)}
+                      aria-pressed={isSeen}
+                      aria-label={isSeen ? `Desmarcar episodio ${episode.number}` : `Marcar episodio ${episode.number} como visto`}
+                      title={aired ? (isSeen ? 'Visto' : 'Marcar como visto') : 'Todavía no se ha emitido'}
+                      className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full transition ${
+                        isSeen
+                          ? 'bg-pastel-accent text-white'
+                          : aired
+                            ? 'text-transparent ring-2 ring-inset ring-slate-300 hover:ring-pastel-accent dark:ring-slate-600'
+                            : 'cursor-not-allowed text-transparent ring-2 ring-inset ring-slate-200 opacity-50 dark:ring-slate-700'
+                      }`}
+                    >
+                      <Check className="h-3 w-3" strokeWidth={3.5} />
+                    </button>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className={`min-w-0 text-xs font-bold ${isSeen ? 'text-slate-500 dark:text-slate-400' : 'text-slate-900 dark:text-white'}`}>
+                        <span className="mr-1.5 font-bold text-pastel-accent">E{episode.number}</span>
+                        <span>{episode.name_es ?? episode.name ?? 'Sin título'}</span>
+                        {showRoleBadge && (
+                          <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${ROLE_STYLES[role]}`}>{ROLE_LABELS[role]}</span>
+                        )}
+                        {showSpecialBadge && episode.special_tag != null && (
+                          <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${SPECIAL_TAG_STYLES[episode.special_tag!]}`}>{SPECIAL_TAG_LABELS[episode.special_tag!]}</span>
+                        )}
+                      </div>
+                      <span className="shrink-0 text-xs text-slate-500">
+                        {episode.airdate ? formatDate(episode.airdate) : 'Sin fecha'}
+                        {episode.runtime ? ` · ${episode.runtime} min` : ''}
+                      </span>
+                    </div>
+                    <EpisodeSynopsis text={synopsis} lang={synopsisLang} />
                   </div>
-                  <span className="shrink-0 text-xs text-slate-500">
-                    {episode.airdate ? formatDate(episode.airdate) : 'Sin fecha'}
-                    {episode.runtime ? ` · ${episode.runtime} min` : ''}
-                  </span>
                 </li>
               );
             })}
@@ -245,17 +336,41 @@ export default function ShowSeasons({ showId, episodes }: ShowSeasonsProps) {
 
         return (
           <div key={season} className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
-            <button
-              type="button"
-              onClick={() => setOpenSeason(isOpen ? null : season)}
-              aria-expanded={isOpen}
-              className="flex w-full items-center justify-between px-4 py-3 text-left transition hover:bg-pastel-cream/60 dark:hover:bg-slate-800"
-            >
-              <div>
-                <p className="text-xs font-black uppercase tracking-wide text-pastel-accent">{headerLabel}</p>
-              </div>
-              <ChevronDown className={`h-4 w-4 text-slate-500 transition-transform duration-300 ${isOpen ? 'rotate-180' : ''}`} />
-            </button>
+            <div className="flex items-center gap-2 pr-3 transition hover:bg-pastel-cream/60 dark:hover:bg-slate-800">
+              <button
+                type="button"
+                onClick={() => setOpenSeason(isOpen ? null : season)}
+                aria-expanded={isOpen}
+                className="flex min-w-0 flex-1 items-center justify-between gap-2 px-3 py-3 text-left sm:gap-3 sm:px-4"
+              >
+                <p className="min-w-0 truncate whitespace-nowrap text-xs font-black uppercase tracking-wide text-pastel-accent">{headerLabel}</p>
+                <span className="flex shrink-0 items-center gap-3">
+                  {watched && airedIds.length > 0 && (
+                    <span className="flex items-center gap-2 text-[11px] font-semibold text-slate-500">
+                      <span className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-slate-200 sm:block dark:bg-slate-700">
+                        <span className="block h-full rounded-full bg-pastel-accent transition-all" style={{ width: `${(seenCount / airedIds.length) * 100}%` }} />
+                      </span>
+                      {seenCount}/{airedIds.length}
+                    </span>
+                  )}
+                  <ChevronDown className={`h-4 w-4 text-slate-500 transition-transform duration-300 ${isOpen ? 'rotate-180' : ''}`} />
+                </span>
+              </button>
+              {onToggleWatched && airedIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onToggleWatched(airedIds, !seasonDone)}
+                  className={`shrink-0 rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition ${
+                    seasonDone
+                      ? 'bg-pastel-sage text-emerald-800 dark:bg-pastel-sageDark dark:text-emerald-200'
+                      : 'bg-white text-slate-700 ring-1 ring-slate-200 hover:text-pastel-accent hover:ring-pastel-accent dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700'
+                  }`}
+                >
+                  <span className="sm:hidden">{seasonDone ? 'Vista' : 'Marcar'}</span>
+                  <span className="hidden sm:inline">{seasonDone ? 'Temporada vista' : 'Marcar temporada'}</span>
+                </button>
+              )}
+            </div>
 
             {isOpen && (
               <div>

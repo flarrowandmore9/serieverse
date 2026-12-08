@@ -1,5 +1,10 @@
-import { useState } from 'react';
-import { Info, Layers, Pencil, Plus, Star, Tv } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Check, Eye, Info, Layers, Pencil, Play, Plus, Star, Tv } from 'lucide-react';
+import TrailerModal from '@/components/TrailerModal';
+import ActorModal from '@/components/ActorModal';
+import { fetchWatchedIds, onWatchedChange, setWatched } from '@/lib/watched';
+import { posterSrc } from '@/lib/images';
+import { genresEs, toIsoDate } from '@/lib/format';
 import Modal from '@/components/Modal';
 import ListToggle from '@/components/ListToggle';
 import AdminEpisodeEditor from '@/components/AdminEpisodeEditor';
@@ -15,6 +20,7 @@ type ShowDetailModalProps = {
   showId: number;
   onClose: () => void;
   onRequireLogin: () => void;
+  onOpenShow?: (showId: number) => void;
 };
 
 const showTypeLabels: Record<string, string> = {
@@ -26,11 +32,16 @@ const showTypeLabels: Record<string, string> = {
   Miniseries: 'Miniserie',
 };
 
-export default function ShowDetailModal({ showId, onClose, onRequireLogin }: ShowDetailModalProps) {
+export default function ShowDetailModal({ showId, onClose, onRequireLogin, onOpenShow }: ShowDetailModalProps) {
   const { isAdmin } = useAuth();
   const [editing, setEditing] = useState(false);
   const [activeTab, setActiveTab] = useState<'info' | 'seasons'>('info');
   const [openAddEpisodeSignal, setOpenAddEpisodeSignal] = useState(0);
+  const [trailerOpen, setTrailerOpen] = useState(false);
+  const [actor, setActor] = useState<{ name: string; image: string } | null>(null);
+  const [adminEditing, setAdminEditing] = useState(false);
+  const [watched, setWatchedState] = useState<Set<number>>(new Set());
+  const [watchError, setWatchError] = useState<string | null>(null);
 
   const detail = useAsyncData(async () => {
     const [show, episodes] = await Promise.all([fetchShow(showId), fetchEpisodes(showId)]);
@@ -39,6 +50,38 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin }: Sho
   }, [showId]);
 
   const show = detail.data?.show ?? null;
+
+  const loadWatched = useCallback(() => {
+    fetchWatchedIds(showId)
+      .then(setWatchedState)
+      .catch(() => setWatchedState(new Set()));
+  }, [showId]);
+  useEffect(() => {
+    loadWatched();
+    return onWatchedChange(loadWatched);
+  }, [loadWatched]);
+
+  const today = toIsoDate(new Date());
+  const airedIds = useMemo(
+    () => (detail.data?.episodes ?? []).filter((e) => e.airdate && e.airdate <= today && e.season > 0).map((e) => e.tvmaze_episode_id),
+    [detail.data, today],
+  );
+  const seriesDone = airedIds.length > 0 && airedIds.every((id) => watched.has(id));
+
+  const toggleWatched = async (ids: number[], value: boolean) => {
+    setWatchError(null);
+    // Se ve al momento; si falla, se vuelve atrás.
+    const before = watched;
+    const next = new Set(watched);
+    ids.forEach((id) => (value ? next.add(id) : next.delete(id)));
+    setWatchedState(next);
+    try {
+      await setWatched(ids, value);
+    } catch {
+      setWatchedState(before);
+      setWatchError('No se pudo guardar. Revisa la conexión e inténtalo otra vez.');
+    }
+  };
   const status = statusLabel(show?.tv_status ?? null);
 
   const extracted = extractShowExtras(show?.synopsis_es);
@@ -72,7 +115,7 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin }: Sho
           <div className="flex flex-col gap-5 sm:flex-row">
             <div className="mx-auto w-40 shrink-0 overflow-hidden rounded-2xl bg-slate-100 shadow-lg ring-1 ring-slate-200 sm:mx-0 sm:w-48 dark:ring-slate-700">
               {show.poster_url ? (
-                <img src={show.poster_url} alt={show.title} className="aspect-[2/3] w-full object-cover" />
+                <img src={posterSrc(show.poster_url, 'lg') ?? undefined} alt={show.title} className="aspect-[2/3] w-full object-cover" />
               ) : (
                 <div className="flex aspect-[2/3] items-center justify-center text-slate-400">
                   <Tv className="h-10 w-10" />
@@ -99,7 +142,7 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin }: Sho
                 </p>
 
                 <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-500 dark:text-slate-400">
-                  <span><span className="font-semibold text-slate-700 dark:text-slate-300">Género:</span> {show.genres ?? 'Sin datos'}</span>
+                  <span><span className="font-semibold text-slate-700 dark:text-slate-300">Género:</span> {genresEs(show.genres) ?? 'Sin datos'}</span>
 
                   {showType && (
                     <>
@@ -130,6 +173,29 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin }: Sho
 
               <div className="flex flex-wrap items-center gap-3">
                 <ListToggle showId={show.id} onRequireLogin={onRequireLogin} />
+                <button
+                  type="button"
+                  onClick={() => setTrailerOpen(true)}
+                  className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-800 transition hover:border-pastel-accent hover:text-pastel-accent dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                >
+                  <Play className="h-4 w-4 fill-current" />
+                  Ver tráiler
+                </button>
+                {airedIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => toggleWatched(airedIds, !seriesDone)}
+                    aria-pressed={seriesDone}
+                    className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition ${
+                      seriesDone
+                        ? 'bg-pastel-sage text-emerald-800 dark:bg-pastel-sageDark dark:text-emerald-200'
+                        : 'border border-slate-200 bg-white text-slate-800 hover:border-pastel-accent hover:text-pastel-accent dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100'
+                    }`}
+                  >
+                    <Check className="h-4 w-4" strokeWidth={3} />
+                    {seriesDone ? 'Serie vista' : 'Marcar serie como vista'}
+                  </button>
+                )}
                 {show.rating !== null && (
                   <span className="flex items-center gap-1 rounded-xl bg-amber-50 px-3 py-2 text-sm font-bold text-amber-600 ring-1 ring-amber-200 dark:bg-amber-900/30 dark:ring-amber-800">
                     <Star className="h-4 w-4 fill-current" />
@@ -187,12 +253,19 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin }: Sho
                   <h4 className="text-sm font-semibold text-slate-900 dark:text-white">Reparto Principal</h4>
                   <ul className="grid grid-cols-2 gap-2">
                     {show.characters.slice(0, 8).map((member) => (
-                      <li key={`${member.actor}-${member.character}`} className="flex items-center gap-2.5 rounded-xl bg-pastel-cream p-2 dark:bg-slate-800">
-                        <img src={member.image} alt={member.character} loading="lazy" className="h-10 w-10 shrink-0 rounded-full object-cover" />
-                        <div className="min-w-0">
-                          <p className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">{member.character}</p>
-                          <p className="truncate text-[11px] text-slate-500">{member.actor}</p>
-                        </div>
+                      <li key={`${member.actor}-${member.character}`}>
+                        <button
+                          type="button"
+                          onClick={() => setActor({ name: member.actor, image: member.image })}
+                          aria-label={`Series de ${member.actor}`}
+                          className="flex w-full items-center gap-2.5 rounded-xl bg-pastel-cream p-2 text-left transition hover:ring-2 hover:ring-pastel-accent/40 dark:bg-slate-800"
+                        >
+                          <img src={member.image} alt={member.character} loading="lazy" className="h-10 w-10 shrink-0 rounded-full object-cover" />
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">{member.character}</p>
+                            <p className="truncate text-[11px] text-slate-500">{member.actor}</p>
+                          </div>
+                        </button>
                       </li>
                     ))}
                   </ul>
@@ -204,9 +277,19 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin }: Sho
               <h3 className="sr-only">Temporadas</h3>
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-sm text-slate-500 dark:text-slate-400">
-                  Consulta el desglose de cada temporada, con las fechas de emisión y la duración real de cada episodio.
+                  Fechas, duración y sinopsis de cada episodio. Pulsa el círculo para marcarlo como visto.
                 </p>
                 {isAdmin && (
+                  <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setAdminEditing((v) => !v)}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:border-pastel-accent hover:text-pastel-accent dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  >
+                    {adminEditing ? <Eye className="h-3.5 w-3.5" /> : <Pencil className="h-3.5 w-3.5" />}
+                    {adminEditing ? 'Ver como usuaria' : 'Editar episodios'}
+                  </button>
+                  {adminEditing && (
                   <button
                     type="button"
                     onClick={() => setOpenAddEpisodeSignal((n) => n + 1)}
@@ -215,9 +298,12 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin }: Sho
                     <Plus className="h-3.5 w-3.5" />
                     Añadir
                   </button>
+                  )}
+                  </div>
                 )}
               </div>
-              {isAdmin ? (
+              {watchError && <p role="alert" className="text-sm font-medium text-rose-700">{watchError}</p>}
+              {isAdmin && adminEditing ? (
                 <AdminEpisodeEditor
                   show={{ id: show.id, title: show.title }}
                   episodes={detail.data?.episodes ?? []}
@@ -225,11 +311,32 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin }: Sho
                   openAddSignal={openAddEpisodeSignal}
                 />
               ) : (
-                <ShowSeasons showId={show.id} episodes={detail.data?.episodes ?? []} />
+                <ShowSeasons
+                  showId={show.id}
+                  tmdbId={show.tmdb_id}
+                  showRef={show}
+                  episodes={detail.data?.episodes ?? []}
+                  watched={watched}
+                  onToggleWatched={toggleWatched}
+                />
               )}
             </section>
           )}
         </div>
+      )}
+      {trailerOpen && show && <TrailerModal show={show} onClose={() => setTrailerOpen(false)} />}
+      {actor && show && (
+        <ActorModal
+          actor={actor.name}
+          photo={actor.image || null}
+          showTmdbId={show.tmdb_id ?? null}
+          currentShowId={show.id}
+          onOpenShow={(id) => {
+            setActor(null);
+            onOpenShow?.(id);
+          }}
+          onClose={() => setActor(null)}
+        />
       )}
     </Modal>
   );

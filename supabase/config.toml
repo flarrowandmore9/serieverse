@@ -1,2 +1,13 @@
+project_id = "serieverse"
+
 [functions.sync-catalog]
+verify_jwt = false
+
+[functions.calendario]
+verify_jwt = false
+
+[functions.avisos]
+verify_jwt = false
+
+[functions.cuenta-anterior]
 verify_jwt = false

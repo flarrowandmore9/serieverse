@@ -9,7 +9,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="SerieVerse" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <link rel="icon" type="image/svg+xml" href="/icon.png" />
+    <link rel="icon" type="image/png" href="/icon.png" />
     <link rel="apple-touch-icon" href="/icon-180.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -19,8 +19,52 @@
     <meta property="og:image" content="https://bolt.new/static/og_default.png">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:image" content="https://bolt.new/static/og_default.png">
+    <style>
+      /* Animación de arranque (la misma que en la app Android). */
+      #arranque{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#F8F7F4;transition:opacity .32s ease}
+      #arranque.oscuro{background:#111317}
+      #arranque.fuera{opacity:0;pointer-events:none}
+      #arranque.fuera .ar-icono{transform:scale(1.12);transition:transform .32s ease}
+      .ar-icono{position:relative;width:168px;height:168px;animation:ar-entra .55s cubic-bezier(.34,1.7,.64,1) both}
+      .ar-golpe{position:absolute;inset:0;transform-origin:50% 60%;animation:ar-golpe .22s ease-out .78s}
+      .ar-icono img{position:absolute;inset:0;width:100%;height:100%;user-select:none;-webkit-user-drag:none}
+      .ar-tapa{transform-origin:30.7% 38.68%;animation:ar-tapa .86s linear both}
+      .ar-destellos{transform-origin:31.33% 25.94%;opacity:0;animation:ar-destello .55s cubic-bezier(.34,1.7,.64,1) .78s both,ar-titila 1.6s ease-in-out 1.4s infinite}
+      .ar-brillo{position:absolute;inset:0;overflow:hidden;-webkit-mask:url(/arranque/base.webp) center/100% 100%;mask:url(/arranque/base.webp) center/100% 100%;mix-blend-mode:overlay}
+      .ar-brillo::after{content:"";position:absolute;top:-40%;bottom:-40%;left:-60%;width:36%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.6),transparent);transform:rotate(18deg);animation:ar-brillo .9s ease-in-out 1s both}
+      .ar-nombre{font:700 24px/1.2 Inter,system-ui,sans-serif;color:#2B2D42;letter-spacing:-.01em;animation:ar-nombre .45s cubic-bezier(.2,.8,.2,1) .95s both}
+      #arranque.oscuro .ar-nombre{color:#ECEEF5}
+      @keyframes ar-entra{from{transform:scale(.6);opacity:0}30%{opacity:1}to{transform:scale(1);opacity:1}}
+      @keyframes ar-golpe{50%{transform:scale(1.04,.95)}}
+      @keyframes ar-tapa{0%,48.8%{transform:rotate(-22deg)}69.8%{transform:rotate(-27deg);animation-timing-function:cubic-bezier(.55,0,1,.45)}88.4%{transform:rotate(1.5deg)}100%{transform:rotate(0)}}
+      @keyframes ar-destello{from{transform:scale(0) rotate(-60deg);opacity:0}to{transform:scale(1) rotate(0);opacity:1}}
+      @keyframes ar-titila{50%{transform:scale(.86);opacity:.7}}
+      @keyframes ar-brillo{from{left:-60%}to{left:130%}}
+      @keyframes ar-nombre{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+      @media (prefers-reduced-motion:reduce){#arranque *,#arranque *::after{animation-duration:1ms!important;animation-delay:0s!important;animation-iteration-count:1!important}}
+    </style>
   </head>
   <body>
+    <div id="arranque" aria-hidden="true">
+      <div class="ar-icono"><div class="ar-golpe">
+        <img src="/arranque/base.webp" alt="" />
+        <img class="ar-tapa" src="/arranque/tapa.webp" alt="" />
+        <img class="ar-destellos" src="/arranque/destellos.webp" alt="" />
+        <div class="ar-brillo"></div>
+      </div></div>
+      <div class="ar-nombre">SerieVerse</div>
+    </div>
+    <script>
+      (function () {
+        var a = document.getElementById('arranque');
+        // En la app Android la animación la hace el propio móvil.
+        if (/SerieVerseApp/.test(navigator.userAgent)) { a.remove(); return; }
+        var t = null;
+        try { t = localStorage.getItem('theme'); } catch (e) {}
+        if (t === 'dark') a.className = 'oscuro';
+        window.__arranqueInicio = Date.now();
+      })();
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

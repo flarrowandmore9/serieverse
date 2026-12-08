@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import type { Profile } from '@/lib/types';
+import { fetchWidgetKey, uploadLocalWatched } from '@/lib/watched';
+import { copiaAutomaticaSiToca } from '@/lib/backup';
 
 type AuthContextValue = {
   session: Session | null;
@@ -30,12 +32,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession(nextSession);
       (async () => {
         if (!nextSession) {
+          window.SerieVerseNativo?.borrarClave?.();
           setProfile(null);
           setLoading(false);
           return;
         }
         try {
-          setProfile(await loadProfile(nextSession.user.id));
+          const loaded = await loadProfile(nextSession.user.id);
+          setProfile(loaded);
+          if (_event === 'SIGNED_IN' || _event === 'INITIAL_SESSION') {
+            // Los vistos guardados sin cuenta pasan a la cuenta, y los widgets del móvil reciben su clave.
+            void uploadLocalWatched();
+            if (window.SerieVerseNativo?.guardarClave) {
+              const key = await fetchWidgetKey();
+              if (key) window.SerieVerseNativo.guardarClave(key, loaded?.name ?? '', loaded?.notify !== false);
+            }
+            void copiaAutomaticaSiToca();
+          }
         } catch {
           setProfile(null);
         }

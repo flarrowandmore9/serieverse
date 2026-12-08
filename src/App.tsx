@@ -1,25 +1,27 @@
-import { useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import Navbar from '@/components/Navbar';
 import AuthModal from '@/components/AuthModal';
 import InstallSheet from '@/components/InstallSheet';
 import LegalNoticeModal from '@/components/LegalNoticeModal';
 import ContactModal from '@/components/ContactModal';
 import ShowDetailModal from '@/components/ShowDetailModal';
+import AuthLinkHandler from '@/components/AuthLinkHandler';
 import SearchModal from '@/components/SearchModal';
 import ScrollToTopButton from '@/components/ScrollToTopButton';
 import SignInPrompt from '@/components/SignInPrompt';
 import { LoadingState } from '@/components/PageStates';
 import { useAuth } from '@/context/AuthContext';
 import { registerShowView } from '@/lib/catalog';
-import AccountView from '@/views/AccountView';
-import AdminView from '@/views/AdminView';
-import CalendarView from '@/views/CalendarView';
-import NewsView from '@/components/NewsView';
 import CatalogView from '@/views/CatalogView';
 import LibraryView from '@/views/LibraryView';
-import PlatformsView from '@/views/PlatformsView';
-import SuggestionsView from '@/views/SuggestionsView';
 import type { ViewId } from '@/lib/types';
+
+const AccountView = lazy(() => import('@/views/AccountView'));
+const AdminView = lazy(() => import('@/views/AdminView'));
+const CalendarView = lazy(() => import('@/views/CalendarView'));
+const NewsView = lazy(() => import('@/components/NewsView'));
+const PlatformsView = lazy(() => import('@/views/PlatformsView'));
+const SuggestionsView = lazy(() => import('@/views/SuggestionsView'));
 
 const VIEW_STORAGE_KEY = 'serieverse_active_view';
 const VALID_VIEWS: ViewId[] = [
@@ -55,6 +57,19 @@ export default function App() {
   const [installOpen, setInstallOpen] = useState(false);
   const [legalOpen, setLegalOpen] = useState(false);
   const [contactOpen, setContactOpen] = useState(false);
+
+  // Los widgets del móvil abren una serie concreta a través de esta función.
+  useEffect(() => {
+    window.abrirSerieDesdeNativo = (showId: number) => {
+      setSelectedShowId(showId);
+      registerShowView(showId).catch(() => undefined);
+    };
+    const pendiente = new URLSearchParams(window.location.search).get('serie');
+    if (pendiente && /^\d+$/.test(pendiente)) setSelectedShowId(Number(pendiente));
+    return () => {
+      window.abrirSerieDesdeNativo = undefined;
+    };
+  }, []);
 
   const openAuth = () => setAuthOpen(true);
   const closeAuth = () => setAuthOpen(false);
@@ -111,7 +126,9 @@ export default function App() {
     <div className="flex min-h-screen flex-col bg-pastel-cream text-pastel-textPrimary dark:bg-pastel-creamDark dark:text-pastel-textPrimaryDark">
       <Navbar view={view} onNavigate={navigate} onOpenAuth={openAuth} onOpenInstall={() => setInstallOpen(true)} onOpenSearch={() => setSearchOpen(true)} />
 
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">{renderView()}</main>
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
+        <Suspense fallback={<div className="py-16 text-center text-sm text-slate-500 dark:text-slate-400">Cargando…</div>}>{renderView()}</Suspense>
+      </main>
 
       <footer className="mt-12 border-t border-slate-200/80 bg-white py-8 text-center transition-colors dark:border-slate-800/80 dark:bg-slate-950">
         <p className="text-sm font-extrabold text-slate-900 dark:text-white">SerieVerse</p>
@@ -145,9 +162,19 @@ export default function App() {
         />
       )}
       {selectedShowId !== null && (
-        <ShowDetailModal showId={selectedShowId} onClose={() => setSelectedShowId(null)} onRequireLogin={openAuth} />
+        <ShowDetailModal
+          key={selectedShowId}
+          showId={selectedShowId}
+          onClose={() => setSelectedShowId(null)}
+          onRequireLogin={openAuth}
+          onOpenShow={(id) => {
+            setSelectedShowId(id);
+            registerShowView(id).catch(() => undefined);
+          }}
+        />
       )}
       {authOpen && <AuthModal onClose={closeAuth} />}
+      <AuthLinkHandler />
       {installOpen && <InstallSheet onClose={() => setInstallOpen(false)} />}
       {legalOpen && <LegalNoticeModal onClose={() => setLegalOpen(false)} />}
       {contactOpen && <ContactModal onClose={() => setContactOpen(false)} />}

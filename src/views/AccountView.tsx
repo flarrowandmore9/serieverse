@@ -2,6 +2,7 @@ import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Camera, Loader2, LogOut, Trash2, UserX } from 'lucide-react';
 import { LoadingState } from '@/components/PageStates';
 import AccountSecurityForm from '@/components/AccountSecurityForm';
+import BackupSection from '@/components/BackupSection';
 import { useAuth } from '@/context/AuthContext';
 import { uploadAvatar, validateAvatarFile } from '@/lib/avatar';
 import { deleteOwnAccount, updateOwnProfile } from '@/lib/userData';
@@ -143,6 +144,8 @@ export default function AccountView() {
       </form>
 
       <AccountSecurityForm currentEmail={profile.email} />
+
+      <BackupSection />
 
       <div className="space-y-3 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-8">
         <button

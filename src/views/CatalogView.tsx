@@ -3,7 +3,8 @@ import { ChevronDown, Search } from 'lucide-react';
 import ShowCard from '@/components/ShowCard';
 import { EmptyState, ErrorState, LoadingState } from '@/components/PageStates';
 import { fetchCatalog, type CatalogSort } from '@/lib/catalog';
-import { useAsyncData } from '@/hooks/useAsyncData';
+import { usePagedList } from '@/hooks/usePagedList';
+import LoadMoreSentinel from '@/components/LoadMoreSentinel';
 
 type CatalogViewProps = {
   onOpenShow: (showId: number) => void;
@@ -43,7 +44,7 @@ const GENRE_OPTIONS: { value: string; label: string }[] = [
   { value: 'Nature', label: 'Naturaleza' },
 ];
 
-const PAGE_SIZE = 24;
+const PAGE_SIZE = 30;
 const SEARCH_DELAY_MS = 300;
 
 export default function CatalogView({ onOpenShow, onRequireLogin }: CatalogViewProps) {
@@ -51,33 +52,23 @@ export default function CatalogView({ onOpenShow, onRequireLogin }: CatalogViewP
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [genre, setGenre] = useState('');
   const [sort, setSort] = useState<CatalogSort>('all');
-  const [limit, setLimit] = useState(PAGE_SIZE);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setDebouncedSearch(search);
-      setLimit(PAGE_SIZE);
     }, SEARCH_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [search]);
 
-  const catalog = useAsyncData(
-    () => fetchCatalog({ search: debouncedSearch, genre, sort }, limit),
-    [debouncedSearch, genre, sort, limit],
+  const catalog = usePagedList(
+    (offset, limit) => fetchCatalog({ search: debouncedSearch, genre, sort }, limit, offset),
+    [debouncedSearch, genre, sort],
+    PAGE_SIZE,
   );
 
-  const shows = catalog.data ?? [];
-  const canLoadMore = shows.length === limit;
-
-  const changeSort = (next: CatalogSort) => {
-    setSort(next);
-    setLimit(PAGE_SIZE);
-  };
-
-  const changeGenre = (next: string) => {
-    setGenre(next);
-    setLimit(PAGE_SIZE);
-  };
+  const shows = catalog.items;
+  const changeSort = (next: CatalogSort) => setSort(next);
+  const changeGenre = (next: string) => setGenre(next);
 
   return (
     <section className="space-y-6">
@@ -144,29 +135,17 @@ export default function CatalogView({ onOpenShow, onRequireLogin }: CatalogViewP
         </label>
       </div>
 
-      {catalog.loading && <LoadingState label="Buscando series en el catálogo oficial..." />}
+      {catalog.loading && shows.length === 0 && <LoadingState label="Buscando series en el catálogo oficial..." />}
       {catalog.error && <ErrorState message={catalog.error} onRetry={catalog.reload} />}
-      {catalog.data && shows.length === 0 && <EmptyState message="No hay series que coincidan con tu búsqueda." />}
-      {catalog.data && shows.length > 0 && (
-        <>
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 sm:gap-6 md:grid-cols-4 lg:grid-cols-5">
-            {shows.map((show) => (
-              <ShowCard key={show.id} show={show} onOpen={onOpenShow} onRequireLogin={onRequireLogin} />
-            ))}
-          </div>
-          {canLoadMore && (
-            <div className="flex justify-center">
-              <button
-                type="button"
-                onClick={() => setLimit((current) => current + PAGE_SIZE)}
-                className="rounded-full bg-white px-5 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-pastel-rose/40 dark:bg-slate-800 dark:text-slate-200"
-              >
-                Mostrar más series
-              </button>
-            </div>
-          )}
-        </>
+      {!catalog.loading && !catalog.error && shows.length === 0 && <EmptyState message="No hay series que coincidan con tu búsqueda." />}
+      {shows.length > 0 && (
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 sm:gap-6 md:grid-cols-4 lg:grid-cols-5">
+          {shows.map((show) => (
+            <ShowCard key={show.id} show={show} onOpen={onOpenShow} onRequireLogin={onRequireLogin} />
+          ))}
+        </div>
       )}
+      <LoadMoreSentinel onVisible={catalog.more} loading={catalog.loading} hasMore={catalog.hasMore && shows.length > 0} />
     </section>
   );
 }

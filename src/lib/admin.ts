@@ -1,4 +1,23 @@
 import { FUNCTIONS_URL, SUPABASE_ANON_KEY, supabase } from '@/lib/supabase';
+
+async function callSync(body: Record<string, unknown>): Promise<Response> {
+  const { data } = await supabase.auth.getSession();
+  return fetch(`${FUNCTIONS_URL}/sync-catalog`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${data.session?.access_token ?? ''}`,
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+/** Actualiza una serie al momento (datos, plataformas, tráiler, episodios y sinopsis). */
+export async function syncShowNow(showId: number): Promise<void> {
+  const response = await callSync({ mode: 'show', showId });
+  if (!response.ok) throw new Error('No se pudo actualizar la serie.');
+}
 import { saveSyncedEpisodes } from '@/lib/externalSync';
 import type { Character, Episode, EpisodeRole, Profile, ShowListItem, SpecialTag, Suggestion, SuggestionStatus } from '@/lib/types';
 
@@ -98,7 +117,7 @@ export async function deleteShow(id: number): Promise<void> {
 }
 
 export async function addShow(showData: Record<string, any>) {
-  const { tmdb_id, episodes, ...safeShowData } = showData;
+  const { episodes, ...safeShowData } = showData;
   let extraData: Record<string, any> = {};
   let episodesToInsert: any[] = Array.isArray(episodes) ? episodes : [];
 
@@ -279,14 +298,7 @@ export async function upsertAppSetting(key: string, value: string): Promise<void
 }
 
 export async function triggerCatalogSync(): Promise<void> {
-  const response = await fetch(`${FUNCTIONS_URL}/sync-catalog`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-    },
-    body: JSON.stringify({ mode: 'sync', force: true }),
-  });
+  const response = await callSync({ mode: 'sync' });
 
   if (!response.ok) {
     throw new Error('No se pudo sincronizar el catálogo.');

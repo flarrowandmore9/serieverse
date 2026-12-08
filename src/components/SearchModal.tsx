@@ -4,6 +4,7 @@ import Modal from '@/components/Modal';
 import { fetchCatalog } from '@/lib/catalog';
 import { statusLabel } from '@/lib/format';
 import type { ShowListItem } from '@/lib/types';
+import { posterSrc } from '@/lib/images';
 
 type SearchModalProps = {
   onClose: () => void;
@@ -81,7 +82,7 @@ export default function SearchModal({ onClose, onSelect }: SearchModalProps) {
                   >
                     <span className="flex h-16 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-100 dark:bg-slate-800">
                       {show.poster_url ? (
-                        <img src={show.poster_url} alt="" loading="lazy" className="h-full w-full object-cover" />
+                        <img src={posterSrc(show.poster_url, 'xs') ?? undefined} alt="" loading="lazy" className="h-full w-full object-cover" />
                       ) : (
                         <Tv className="h-4 w-4 text-slate-400" />
                       )}

@@ -130,7 +130,7 @@ export default function EditShowForm({ show, onSaved, onCancel, onDeleted }: Edi
         );
       }
 
-      const updated = await updateShow(show.id, {
+      const patch: Record<string, any> = {
         tvmaze_id: tvmazeId.trim() ? Number(tvmazeId) : null,
         rating: rating.trim() ? Number(rating.replace(',', '.')) : null,
         title: cleanTitle,
@@ -148,7 +148,18 @@ export default function EditShowForm({ show, onSaved, onCancel, onDeleted }: Edi
         characters: cast
           .map((c) => ({ actor: c.actor.trim(), character: c.character.trim(), image: c.image.trim() }))
           .filter((c) => c.actor),
-      });
+      };
+
+      // Lo que la administradora cambia a mano queda protegido: la sincronización diaria ya no lo pisa.
+      const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+      const lockable = ['title', 'synopsis_es', 'poster_url', 'us_platforms', 'es_platforms', 'tv_status', 'genres', 'network_name', 'runtime', 'characters', 'rating', 'premiered'];
+      const locked = new Set<string>(show.admin_locked ?? []);
+      for (const field of lockable) {
+        if (!same(patch[field], (show as Record<string, any>)[field])) locked.add(field);
+      }
+      patch.admin_locked = [...locked];
+
+      const updated = await updateShow(show.id, patch);
 
       onSaved(updated);
     } catch {

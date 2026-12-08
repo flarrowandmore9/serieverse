@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { Star, Tv } from 'lucide-react';
 import ListToggle from '@/components/ListToggle';
-import { extractShowExtras } from '@/lib/format';
+import { extractShowExtras, genresEs } from '@/lib/format';
+import { posterSrc } from '@/lib/images';
 import type { ShowListItem } from '@/lib/types';
 
 type ShowCardProps = {
@@ -46,7 +47,7 @@ export default function ShowCard({ show, onOpen, onRequireLogin }: ShowCardProps
   const showType = rawShowType ? (showTypeLabels[rawShowType] ?? rawShowType) : null;
   const franchise = extracted.franchise ?? show.franchise ?? customData.franchise;
 
-  const genresText = show.genres ?? 'Sin género';
+  const genresText = genresEs(show.genres) ?? 'Sin género';
   const subtitleText = [genresText, showType, franchise].filter(Boolean).join(' · ');
 
   return (
@@ -60,7 +61,7 @@ export default function ShowCard({ show, onOpen, onRequireLogin }: ShowCardProps
         />
         {show.poster_url ? (
           <img
-            src={show.poster_url}
+            src={posterSrc(show.poster_url, 'md') ?? undefined}
             alt=""
             loading="lazy"
             className="pointer-events-none absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-105"

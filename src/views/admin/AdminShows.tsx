@@ -2,8 +2,9 @@ import { useMemo, useState, type FormEvent } from 'react';
 import { Loader2, Pencil, Search, Trash2, X } from 'lucide-react';
 import { EmptyState, ErrorState, LoadingState } from '@/components/PageStates';
 import { useAsyncData } from '@/hooks/useAsyncData';
-import { addShow, deleteShow } from '@/lib/admin';
+import { addShow, deleteShow, syncShowNow } from '@/lib/admin';
 import { fetchCatalog } from '@/lib/catalog';
+import { posterSrc } from '@/lib/images';
 import {
   fetchFromTmdbById,
   fetchFromTvmazeById,
@@ -97,9 +98,16 @@ export default function AdminShows({ onOpenShow }: AdminShowsProps) {
         characters: synced?.characters ?? [],
       });
 
+      // El servidor completa la serie al momento: episodios, sinopsis, tráiler y plataformas.
       const createdId = (created as { id?: number } | null)?.id;
-      if (createdId && synced?.episodes?.length) {
-        await saveSyncedEpisodes(createdId, synced.episodes);
+      let serverOk = false;
+      if (createdId) {
+        try {
+          await syncShowNow(createdId);
+          serverOk = true;
+        } catch {
+          if (synced?.episodes?.length) await saveSyncedEpisodes(createdId, synced.episodes.filter(() => tvmazeNum !== null || synced?.tvmaze_id));
+        }
       }
 
       setTvmazeId('');
@@ -107,9 +115,9 @@ export default function AdminShows({ onOpenShow }: AdminShowsProps) {
       setTitle('');
       setMessage({
         type: 'ok',
-        text: synced?.episodes?.length
-          ? `¡"${finalTitle}" añadida con ${synced.episodes.length} episodios sincronizados!`
-          : '¡Serie añadida correctamente al catálogo!',
+        text: serverOk
+          ? `«${finalTitle}» añadida y sincronizada.`
+          : 'Serie añadida. Sus episodios se completarán en la próxima sincronización automática.',
       });
       shows.reload();
     } catch (error) {
@@ -201,7 +209,7 @@ export default function AdminShows({ onOpenShow }: AdminShowsProps) {
                     className="flex w-full items-center gap-3 px-3.5 py-2 text-left text-xs transition hover:bg-pastel-rose/40 dark:hover:bg-slate-800"
                   >
                     <span className="flex h-9 w-6 shrink-0 items-center justify-center overflow-hidden rounded bg-slate-100 dark:bg-slate-800">
-                      {item.poster_url && <img src={item.poster_url} alt="" className="h-full w-full object-cover" />}
+                      {item.poster_url && <img src={posterSrc(item.poster_url, 'xs') ?? undefined} alt="" className="h-full w-full object-cover" />}
                     </span>
                     <span className="min-w-0 flex-1 truncate font-bold text-slate-900 dark:text-white">{item.title}</span>
                     <span className="shrink-0 text-[11px] text-slate-500">{item.network_name ?? 'Sin cadena'}</span>
@@ -222,7 +230,7 @@ export default function AdminShows({ onOpenShow }: AdminShowsProps) {
             {matchingShows.map((show) => (
               <li key={show.id} className="flex items-center gap-4 bg-white px-4 py-3 dark:bg-slate-900">
                 <button type="button" onClick={() => onOpenShow(show.id)} className="h-16 w-11 shrink-0 overflow-hidden rounded-lg bg-slate-100 dark:bg-slate-800">
-                  {show.poster_url && <img src={show.poster_url} alt="" className="h-full w-full object-cover" />}
+                  {show.poster_url && <img src={posterSrc(show.poster_url, 'xs') ?? undefined} alt="" className="h-full w-full object-cover" />}
                 </button>
                 <button type="button" onClick={() => onOpenShow(show.id)} className="min-w-0 flex-1 text-left">
                   <p className="truncate text-sm font-black text-slate-900 hover:text-pastel-accent dark:text-white">{show.title}</p>

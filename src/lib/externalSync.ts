@@ -1,3 +1,4 @@
+import { TMDB_KEY } from '@/lib/tmdb';
 import { supabase } from '@/lib/supabase';
 import { normalizeList, normalizePlatformOrNetwork } from '@/lib/platforms';
 import type { Character } from '@/lib/types';
@@ -48,7 +49,7 @@ const TMDB_PROVIDER_NAMES: Record<number, string> = {
 };
 
 export async function fetchFromTmdbById(tmdbId: number): Promise<SyncedShowData> {
-  const apiKey = import.meta.env.VITE_TMDB_API_KEY;
+  const apiKey = TMDB_KEY;
   if (!apiKey) throw new Error('Falta VITE_TMDB_API_KEY en el archivo .env');
 
   const url = `https://api.themoviedb.org/3/tv/${tmdbId}?api_key=${apiKey}&language=es-ES&append_to_response=credits,watch/providers,external_ids`;
@@ -91,7 +92,7 @@ export async function fetchFromTmdbById(tmdbId: number): Promise<SyncedShowData>
     for (const ep of sData.episodes ?? []) {
       if (ep.episode_number == null || !ep.air_date) continue;
       // Generamos un ID numérico único estable si no viene de TVMaze
-      const syntheticEpisodeId = Number(ep.id) || (tmdbId * 100000 + seasonNum * 1000 + Number(ep.episode_number));
+      const syntheticEpisodeId = -1000000000 - (Number(ep.id) || (tmdbId * 1000 + seasonNum * 100 + Number(ep.episode_number)));
       episodes.push({
         tvmaze_episode_id: syntheticEpisodeId,
         season: seasonNum,
@@ -163,7 +164,7 @@ export async function fetchFromTvmazeById(tvmazeId: number): Promise<SyncedShowD
   let tmdbId: number | null = null;
 
   const imdbId = data.externals?.imdb ?? null;
-  const apiKey = import.meta.env.VITE_TMDB_API_KEY;
+  const apiKey = TMDB_KEY;
   if (imdbId && apiKey) {
     try {
       const findRes = await fetch(

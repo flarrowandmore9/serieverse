@@ -14,6 +14,9 @@ import {
 } from '@/lib/catalog';
 import { formatDate, monthBounds, parseIsoDate, toIsoDate } from '@/lib/format';
 import type { CalendarEpisode, EpisodeRole } from '@/lib/types';
+import { posterSrc } from '@/lib/images';
+import { getHideWatched } from '@/lib/preferences';
+import { supabase } from '@/lib/supabase';
 
 type CalendarViewProps = {
   onOpenShow: (showId: number) => void;
@@ -122,6 +125,19 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
   const bounds = monthBounds(cursor.year, cursor.month);
   const calendar = useAsyncData(() => fetchCalendarEpisodes(bounds.start, bounds.end), [bounds.start, bounds.end]);
   const settingsState = useAsyncData(() => fetchAppSettings(), [bounds.start, bounds.end]);
+  const { session } = useAuth();
+  const hideWatched = getHideWatched() && Boolean(session);
+  // Episodios ya vistos del mes (solo si se ha elegido ocultarlos en Mis Listas).
+  const watchedState = useAsyncData(async () => {
+    if (!hideWatched || !calendar.data?.length) return new Set<number>();
+    const ids = calendar.data.map((e) => e.tvmaze_episode_id);
+    const seen = new Set<number>();
+    for (let i = 0; i < ids.length; i += 300) {
+      const { data } = await supabase.from('user_watched').select('episode_id').in('episode_id', ids.slice(i, i + 300));
+      (data ?? []).forEach((r) => seen.add(r.episode_id as number));
+    }
+    return seen;
+  }, [hideWatched, calendar.data]);
 
   const spainPremieresByDay = useMemo(
     () => parseSpainPremieres(settingsState.data?.[SPAIN_PREMIERES_SETTING_KEY]),
@@ -131,6 +147,7 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
   const episodesByDay = useMemo(() => {
     const map = new Map<string, CalendarEpisodeWithSpain[]>();
     for (const episode of calendar.data ?? []) {
+      if (watchedState.data?.has(episode.tvmaze_episode_id)) continue;
       if (activeFilter && activeFilter !== 'spain_premiere' && episode.role !== activeFilter) {
         continue;
       }
@@ -142,7 +159,7 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
       map.set(episode.airdate, list);
     }
     return map;
-  }, [calendar.data, activeFilter]);
+  }, [calendar.data, activeFilter, watchedState.data]);
 
   const filteredSpainPremieresByDay = useMemo(() => {
     if (activeFilter && activeFilter !== 'spain_premiere') {
@@ -470,7 +487,7 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
                   >
                     <div className="flex h-14 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-100 dark:bg-slate-800">
                       {premiere.poster_url ? (
-                        <img src={premiere.poster_url} alt="" className="h-full w-full object-cover" />
+                        <img src={posterSrc(premiere.poster_url, 'xs') ?? undefined} loading="lazy" alt="" className="h-full w-full object-cover" />
                       ) : (
                         <Tv className="h-5 w-5 text-slate-400" />
                       )}
@@ -511,7 +528,7 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
                   >
                     <div className="flex h-14 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-100 dark:bg-slate-800">
                       {episode.show.poster_url ? (
-                        <img src={episode.show.poster_url} alt="" className="h-full w-full object-cover" />
+                        <img src={posterSrc(episode.show.poster_url, 'xs') ?? undefined} loading="lazy" alt="" className="h-full w-full object-cover" />
                       ) : (
                         <Tv className="h-5 w-5 text-slate-400" />
                       )}
@@ -520,7 +537,7 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
                       <p className="truncate text-sm font-bold text-slate-900 dark:text-white">{episode.show.title}</p>
                       <p className="truncate text-xs text-slate-500 dark:text-slate-400">
                         T{episode.season} · E{episode.number}
-                        {episode.name ? ` · ${episode.name}` : ''}
+                        {episode.name_es || episode.name ? ` · ${episode.name_es ?? episode.name}` : ''}
                       </p>
                       {legend && legend.role !== 'regular' && (
                         <span

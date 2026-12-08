@@ -4,6 +4,8 @@ import { useAuth } from '@/context/AuthContext';
 import { fetchCatalog } from '@/lib/catalog';
 import { supabase } from '@/lib/supabase';
 import type { ShowListItem } from '@/lib/types';
+import { TODAS } from '@/lib/canales';
+import { normalizePlatformOrNetwork } from '@/lib/platforms';
 
 type EditorialCard = {
   id: string;
@@ -347,14 +349,23 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
         });
       }
     });
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
+    // Siempre todas las cadenas y plataformas de la app, tengan noticias o no, más las que traigan las noticias.
+    TODAS.forEach((c) => set.add(c.label));
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
   }, [cards]);
 
   const filteredCards = useMemo(() => {
     return cards
       .filter((c) => {
         const matchesTab = activeTab === 'all' || c.category === activeTab;
-        const matchesNetwork = selectedNetwork === 'all' || c.network === selectedNetwork;
+        const elegida = TODAS.find((t) => t.label === selectedNetwork);
+        const nombres = elegida ? elegida.names : [selectedNetwork];
+        const matchesNetwork =
+          selectedNetwork === 'all' ||
+          (c.network ?? '').split(',').some((n) => {
+            const net = n.trim();
+            return net === selectedNetwork || nombres.includes(net) || normalizePlatformOrNetwork(net) === selectedNetwork;
+          });
         return matchesTab && matchesNetwork;
       })
       .sort((a, b) => a.title.localeCompare(b.title, 'es', { sensitivity: 'base' }));

@@ -43,8 +43,11 @@ export const SHOW_TYPES_OPTIONS: { value: string; label: string }[] = [
 export function statusLabel(status: string | null): { label: string; className: string } {
   switch (status) {
     case 'Running':
+    case 'Returning Series':
       return { label: 'En Emisión', className: 'bg-pastel-sage text-emerald-800 dark:bg-pastel-sageDark dark:text-emerald-200' };
     case 'In Development':
+    case 'In Production':
+    case 'Planned':
       return { label: 'En Desarrollo', className: 'bg-pastel-rose text-rose-800 dark:bg-pastel-roseDark dark:text-rose-200' };
     case 'To Be Determined':
       return { label: 'Por Confirmar', className: 'bg-pastel-gold text-amber-800 dark:bg-pastel-goldDark dark:text-amber-200' };
@@ -118,4 +121,21 @@ export function embedShowExtras(
   const encoded = JSON.stringify({ show_type: showType, franchise });
   const baseText = cleanSynopsis ?? '';
   return `${baseText}${ZW_MARK_START}${encoded}${ZW_MARK_END}`;
+}
+
+// Géneros en español aunque vengan en inglés (TVMaze) o sin traducir (TMDB).
+const GENRE_ES: Record<string, string> = {
+  'Action & Adventure': 'Acción y aventura', 'Sci-Fi & Fantasy': 'Ciencia ficción y fantasía',
+  'War & Politics': 'Bélica y política', Kids: 'Infantil', News: 'Noticias', Soap: 'Telenovela', Talk: 'Entrevistas',
+  Comedy: 'Comedia', Crime: 'Crimen', Thriller: 'Suspense', Mystery: 'Misterio', 'Science-Fiction': 'Ciencia ficción',
+  Fantasy: 'Fantasía', Horror: 'Terror', Action: 'Acción', Adventure: 'Aventura', Family: 'Familia', Medical: 'Médica',
+  Supernatural: 'Sobrenatural', Espionage: 'Espionaje', War: 'Bélica', History: 'Historia', Children: 'Infantil',
+  Sports: 'Deporte', Music: 'Música', Nature: 'Naturaleza', Food: 'Cocina', Travel: 'Viajes', Animation: 'Animación',
+  Documentary: 'Documental',
+};
+
+export function genresEs(genres: string | null | undefined): string | null {
+  if (!genres) return null;
+  const list = genres.split(',').map((g) => g.trim()).filter(Boolean).map((g) => GENRE_ES[g] ?? g);
+  return [...new Set(list)].join(', ') || null;
 }

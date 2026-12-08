@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Loader2, Eye, EyeOff } from 'lucide-react';
 import Modal from '@/components/Modal';
-import { supabase } from '@/lib/supabase';
+import { authRedirect, supabase, traspasarCuentaAnterior } from '@/lib/supabase';
 
 type AuthModalProps = {
   onClose: () => void;
@@ -13,6 +13,8 @@ function translateAuthError(message: string): string {
   if (/invalid login credentials/i.test(message)) return 'Correo o contraseña incorrectos.';
   if (/already registered/i.test(message)) return 'Ya existe una cuenta con este correo.';
   if (/at least 6/i.test(message)) return 'La contraseña debe tener al menos 6 caracteres.';
+  if (/not confirmed/i.test(message)) return 'Antes de entrar, confirma tu cuenta con el enlace que te enviamos por correo.';
+  if (/rate limit|too many/i.test(message)) return 'Se han enviado demasiados correos. Espera un rato y vuelve a intentarlo.';
   return 'No se pudo completar la operación. Inténtalo de nuevo.';
 }
 
@@ -44,6 +46,22 @@ export default function AuthModal({ onClose }: AuthModalProps) {
     setNotice(null);
 
     if (mode === 'login') {
+      let { error: signInError } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+      // Cuenta de la versión anterior que aún no ha entrado aquí: se traspasa y se vuelve a intentar.
+      if (signInError && /invalid login credentials/i.test(signInError.message) && (await traspasarCuentaAnterior(email.trim(), password))) {
+        ({ error: signInError } = await supabase.auth.signInWithPassword({ email: email.trim(), password }));
+      }
+      setSubmitting(false);
+      if (signInError) {
+        setError(translateAuthError(signInError.message));
+        return;
+      }
+      onClose();
+      return;
+    }
+
+    // Quien ya tenía cuenta en la versión anterior conserva la suya (con sus listas) en vez de crear otra.
+    if (await traspasarCuentaAnterior(email.trim(), password)) {
       const { error: signInError } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
       setSubmitting(false);
       if (signInError) {
@@ -57,7 +75,7 @@ export default function AuthModal({ onClose }: AuthModalProps) {
     const { data, error: signUpError } = await supabase.auth.signUp({
       email: email.trim(),
       password,
-      options: { data: { name: name.trim() } },
+      options: { data: { name: name.trim() }, emailRedirectTo: authRedirect() },
     });
     setSubmitting(false);
     if (signUpError) {
@@ -65,7 +83,7 @@ export default function AuthModal({ onClose }: AuthModalProps) {
       return;
     }
     if (!data.session) {
-      setNotice('Cuenta creada. Ya puedes iniciar sesión.');
+      setNotice('Te hemos enviado un correo. Abre el enlace para confirmar tu cuenta y después inicia sesión.');
       setMode('login');
       return;
     }
@@ -81,7 +99,7 @@ export default function AuthModal({ onClose }: AuthModalProps) {
     try {
       setError(null);
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-        redirectTo: window.location.origin,
+        redirectTo: authRedirect(),
       });
       if (resetError) throw resetError;
       setNotice('Correo enviado. Revisa tu bandeja de entrada para cambiar la contraseña.');

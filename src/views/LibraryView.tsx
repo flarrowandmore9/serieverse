@@ -3,6 +3,9 @@ import { ArrowDownAZ, Plus, Trash2, Tv } from 'lucide-react';
 import { EmptyState, ErrorState, LoadingState } from '@/components/PageStates';
 import { useAsyncData } from '@/hooks/useAsyncData';
 import { createFolder, deleteFolder, fetchFolders, fetchListEntries, moveListItem, removeListItem } from '@/lib/userData';
+import { posterSrc } from '@/lib/images';
+import ContinueWatching from '@/components/ContinueWatching';
+import LibrarySettings from '@/components/LibrarySettings';
 
 type LibraryViewProps = {
   onOpenShow: (showId: number) => void;
@@ -96,6 +99,8 @@ export default function LibraryView({ onOpenShow }: LibraryViewProps) {
         <h1 className="text-2xl font-black text-slate-900 dark:text-white sm:text-3xl">Tus series guardadas</h1>
         <p className="max-w-xl text-sm text-slate-600 dark:text-slate-300">Organízalas en carpetas para saber qué ves, qué tienes pendiente y qué te encanta.</p>
       </header>
+
+      <ContinueWatching onOpenShow={onOpenShow} />
 
       {(folders.loading || entries.loading) && <LoadingState label="Cargando tu lista..." />}
       {(folders.error || entries.error) && (
@@ -191,7 +196,7 @@ export default function LibraryView({ onOpenShow }: LibraryViewProps) {
                         className="absolute inset-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-pastel-accent"
                       >
                         {entry.show.poster_url ? (
-                          <img src={entry.show.poster_url} alt="" loading="lazy" className="h-full w-full object-cover transition duration-500 hover:scale-105" />
+                          <img src={posterSrc(entry.show.poster_url, 'md') ?? undefined} alt="" loading="lazy" className="h-full w-full object-cover transition duration-500 hover:scale-105" />
                         ) : (
                           <span className="flex h-full w-full items-center justify-center text-slate-400"><Tv className="h-10 w-10" /></span>
                         )}
@@ -230,6 +235,10 @@ export default function LibraryView({ onOpenShow }: LibraryViewProps) {
           )}
         </div>
       )}
+      <div className="space-y-3">
+        <h2 className="text-lg font-bold text-slate-900 dark:text-white">Ajustes</h2>
+        <LibrarySettings />
+      </div>
     </section>
   );
 }
