@@ -530,6 +530,7 @@ async function discoverStep(db: Db, deadline: number) {
     sort_by: "first_air_date.desc",
     "first_air_date.lte": new Date(Date.now() + 365 * 864e5).toISOString().slice(0, 10),
     with_type: "0|2|4",
+    without_genres: "10763,10764,10767",
     include_adult: "false",
     page: String(page),
   });
@@ -587,7 +588,7 @@ async function syncBatch(db: Db, started: number) {
   const { data: shows, error } = await db
     .from("shows")
     .select("id, tvmaze_id, tmdb_id, tvdb_id, imdb_id, title, synopsis_es, admin_locked, premiered, tv_status, tv_type")
-    .or("tv_type.is.null,tv_type.neq.movie")
+    .or("tv_type.is.null,and(tv_type.neq.movie,tv_type.neq.reality,tv_type.neq.talk show,tv_type.neq.news,tv_type.neq.game show)")
     .or(
       `tv_synced_at.is.null,and(tv_status.in.(Running,"To Be Determined","In Development",Pilot),tv_synced_at.lt.${iso(12 * 3600e3)}),tv_synced_at.lt.${iso(72 * 3600e3)}`,
     )
