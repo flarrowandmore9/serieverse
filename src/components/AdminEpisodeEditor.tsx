@@ -314,14 +314,15 @@ export default function AdminEpisodeEditor({
     try {
       await updateEpisode(episode.tvmaze_episode_id, {
         name: name.trim() || null,
-        airdate: airdate || '',
+        airdate: airdate || null,
         runtime: runtime.trim() ? Number(runtime) : null,
         role_override: role,
         special_tag: specialTag || null,
       });
       setEditingId(null);
       onChanged();
-    } catch {
+    } catch (err) {
+      console.error('Error al guardar episodio:', err);
       setError('No se pudo guardar el episodio.');
     } finally {
       setSaving(false);
