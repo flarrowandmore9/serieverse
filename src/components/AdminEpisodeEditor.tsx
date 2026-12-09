@@ -378,10 +378,10 @@ export default function AdminEpisodeEditor({
       setShowAddModal(false);
       setOpenSeason(seasonNum);
       onChanged();
-    } catch (err) {
-      console.error('Error al añadir episodio:', err);
-      setError('No se pudo añadir el episodio.');
-    } finally {
+    } catch (err: any) {
+  console.error('Error al añadir episodio:', err);
+  setError(err?.message ? `No se pudo añadir el episodio: ${err.message}` : 'No se pudo añadir el episodio.');
+} finally {
       setSaving(false);
     }
   };
