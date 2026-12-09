@@ -191,9 +191,10 @@ function isMovieLike(tv: any | null, tm: any | null): boolean {
   if (tm && typeof tm.number_of_seasons === "number" && tm.number_of_seasons < 1 && !tv) return true;
   const type = String(tv?.type ?? "").toLowerCase();
   if (type && !ALLOWED_TYPES.has(type)) return true;
-  // TMDB: 1 noticias, 3 reality, 5 talk show
   const tmType = String(tm?.type ?? "").toLowerCase();
-  if (!tv && ["news", "reality", "talk show"].includes(tmType)) return true;
+  if (["news", "reality", "talk show", "game show"].includes(tmType)) return true;
+  const blockedGenres = new Set([10763, 10764, 10767]); // Noticias, Reality, Talk
+  if ((tm?.genres ?? []).some((g: any) => blockedGenres.has(Number(g?.id)))) return true;
   return false;
 }
 
