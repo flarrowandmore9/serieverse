@@ -304,7 +304,7 @@ export async function fetchShowsForPlatform(platforms: string[], scope: 'us' | '
 }
 
 export async function fetchPlatformOptions(): Promise<{ us: string[]; es: string[] }> {
-  const { data, error } = await supabase.from('shows').select('us_platforms, es_platforms, title, genres');
+  const { data, error } = await supabase.from('shows').select('us_platforms, es_platforms, title, genres, tv_type');
   if (error) throw new Error(error.message);
 
   const us = new Set<string>();
