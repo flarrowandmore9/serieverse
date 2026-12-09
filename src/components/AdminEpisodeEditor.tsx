@@ -367,7 +367,7 @@ export default function AdminEpisodeEditor({
       if (createdId && (newEpRole !== 'regular' || newEpSpecialTag)) {
         await updateEpisode(createdId, {
           name: newEpName.trim() || `Episodio ${epNum}`,
-          airdate: newEpAirdate || '',
+          airdate: newEpAirdate || null,
           runtime: newEpRuntime.trim() ? Number(newEpRuntime) : null,
           role_override: newEpRole,
           special_tag: newEpSpecialTag || null,
@@ -377,7 +377,8 @@ export default function AdminEpisodeEditor({
       setShowAddModal(false);
       setOpenSeason(seasonNum);
       onChanged();
-    } catch {
+    } catch (err) {
+      console.error('Error al añadir episodio:', err);
       setError('No se pudo añadir el episodio.');
     } finally {
       setSaving(false);
