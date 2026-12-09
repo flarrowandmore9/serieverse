@@ -43,17 +43,40 @@ export function isTvSeriesOnly(item: any): boolean {
   }
 
   const rawType = String(item.tv_type ?? 'scripted').trim().toLowerCase();
-  if (rawType && rawType !== 'scripted' && rawType !== 'animation' && rawType !== 'documentary') {
+  const blockedTypes = new Set([
+    'movie',
+    'reality',
+    'talk show',
+    'talk',
+    'news',
+    'game show',
+    'variety',
+    'sports',
+  ]);
+  if (
+    blockedTypes.has(rawType) ||
+    (rawType && rawType !== 'scripted' && rawType !== 'animation' && rawType !== 'documentary')
+  ) {
     return false;
   }
 
-  const genresLower = String(item.genres ?? '').toLowerCase();
-  if (
-    genresLower.includes('movie') ||
-    genresLower.includes('film') ||
-    genresLower.includes('película') ||
-    genresLower.includes('pelicula')
-  ) {
+  const genresLower = foldText(String(item.genres ?? ''));
+  const blockedWords = [
+    'movie',
+    'film',
+    'pelicula',
+    'reality',
+    'talk show',
+    'entrevista',
+    'noticias',
+    'news',
+    'game show',
+    'concurso',
+    'cocina',
+    'viajes',
+    'deporte',
+  ];
+  if (blockedWords.some((word) => genresLower.includes(word) || normalizedTitle.includes(word))) {
     return false;
   }
 
