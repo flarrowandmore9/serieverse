@@ -43,40 +43,17 @@ export function isTvSeriesOnly(item: any): boolean {
   }
 
   const rawType = String(item.tv_type ?? 'scripted').trim().toLowerCase();
-  const blockedTypes = new Set([
-    'movie',
-    'reality',
-    'talk show',
-    'talk',
-    'news',
-    'game show',
-    'variety',
-    'sports',
-  ]);
-  if (
-    blockedTypes.has(rawType) ||
-    (rawType && rawType !== 'scripted' && rawType !== 'animation' && rawType !== 'documentary')
-  ) {
+  if (rawType && rawType !== 'scripted' && rawType !== 'animation' && rawType !== 'documentary') {
     return false;
   }
 
-  const genresLower = foldText(String(item.genres ?? ''));
-  const blockedWords = [
-    'movie',
-    'film',
-    'pelicula',
-    'reality',
-    'talk show',
-    'entrevista',
-    'noticias',
-    'news',
-    'game show',
-    'concurso',
-    'cocina',
-    'viajes',
-    'deporte',
-  ];
-  if (blockedWords.some((word) => genresLower.includes(word) || normalizedTitle.includes(word))) {
+  const genresLower = String(item.genres ?? '').toLowerCase();
+  if (
+    genresLower.includes('movie') ||
+    genresLower.includes('film') ||
+    genresLower.includes('película') ||
+    genresLower.includes('pelicula')
+  ) {
     return false;
   }
 
@@ -304,7 +281,7 @@ export async function fetchShowsForPlatform(platforms: string[], scope: 'us' | '
 }
 
 export async function fetchPlatformOptions(): Promise<{ us: string[]; es: string[] }> {
-  const { data, error } = await supabase.from('shows').select('us_platforms, es_platforms, title, genres, tv_type');
+  const { data, error } = await supabase.from('shows').select('us_platforms, es_platforms, title, genres');
   if (error) throw new Error(error.message);
 
   const us = new Set<string>();
