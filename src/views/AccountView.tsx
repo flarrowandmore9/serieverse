@@ -1,5 +1,6 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
-import { Camera, Loader2, LogOut, Trash2, UserX } from 'lucide-react';
+import { Camera, Loader2, LogOut, Sparkles, Trash2, UserX } from 'lucide-react';
+import { animacionesActivas, setAnimaciones, vibrar } from '@/lib/animaciones';
 import { LoadingState } from '@/components/PageStates';
 import AccountSecurityForm from '@/components/AccountSecurityForm';
 import BackupSection from '@/components/BackupSection';
@@ -82,7 +83,7 @@ export default function AccountView() {
   if (!profile) return <LoadingState label="Cargando tu cuenta..." />;
 
   return (
-    <section className="mx-auto max-w-2xl space-y-8">
+    <section className="sv-cascada mx-auto max-w-2xl space-y-8">
       <header className="flex items-center gap-4">
         {avatarUrl ? (
           <img src={avatarUrl} alt="" className="h-16 w-16 rounded-full border-2 border-pastel-accent object-cover" />
@@ -147,6 +148,8 @@ export default function AccountView() {
 
       <BackupSection />
 
+      <AjusteAnimaciones />
+
       <div className="space-y-3 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-8">
         <button
           type="button"
@@ -180,5 +183,37 @@ export default function AccountView() {
         )}
       </div>
     </section>
+  );
+}
+
+// Mi cuenta › Animaciones. Vienen encendidas y no dependen del ajuste de accesibilidad del móvil.
+function AjusteAnimaciones() {
+  const [on, setOn] = useState(animacionesActivas);
+  const cambiar = () => {
+    const siguiente = !on;
+    setOn(siguiente);
+    setAnimaciones(siguiente);
+    if (siguiente) vibrar();
+  };
+  return (
+    <div className="flex items-center justify-between gap-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:px-8">
+      <div className="flex items-start gap-3">
+        <Sparkles className="mt-0.5 h-5 w-5 shrink-0 text-pastel-accent" />
+        <div>
+          <p className="text-sm font-bold text-slate-900 dark:text-white">Animaciones</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Movimiento al cambiar de sección, abrir fichas, guardar series y marcar episodios.</p>
+        </div>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={on}
+        aria-label="Animaciones"
+        onClick={cambiar}
+        className={`relative h-6 w-11 shrink-0 rounded-full transition ${on ? 'bg-pastel-accent' : 'bg-slate-300 dark:bg-slate-700'}`}
+      >
+        <span className={`sv-bola absolute top-1 h-4 w-4 rounded-full bg-white shadow ${on ? 'left-6' : 'left-1'}`} />
+      </button>
+    </div>
   );
 }

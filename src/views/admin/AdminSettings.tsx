@@ -5,7 +5,7 @@ import { useAsyncData } from '@/hooks/useAsyncData';
 import { fetchAppSettings, upsertAppSetting } from '@/lib/admin';
 import { refreshAppSettings } from '@/hooks/useAppSettings';
 
-const SETTING_FIELDS: { key: string; label: string }[] = [
+const SETTING_FIELDS: { key: string; label: string; largo?: boolean }[] = [
   { key: 'hero_title', label: 'Título de la portada' },
   { key: 'hero_subtitle', label: 'Subtítulo de la portada' },
   { key: 'btn_download', label: 'Texto del botón Instalar App' },
@@ -14,6 +14,8 @@ const SETTING_FIELDS: { key: string; label: string }[] = [
   { key: 'nav_platforms', label: 'Nombre del botón Plataformas y Cadenas' },
   { key: 'nav_library', label: 'Nombre del botón Mis Listas' },
   { key: 'nav_suggestions', label: 'Nombre del botón Sugerencias' },
+  { key: 'apk_url', label: 'Enlace del APK (Instalar App › App para Android)', largo: true },
+  { key: 'apk_info', label: 'Versión y tamaño del APK que se ven en el botón (por ejemplo 6.0 · 11 MB)' },
 ];
 
 const inputClass =
@@ -62,12 +64,12 @@ export default function AdminSettings() {
         <div className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             {SETTING_FIELDS.map((field) => (
-              <label key={field.key} className="block space-y-1.5">
+              <label key={field.key} className={`block space-y-1.5 ${field.largo ? 'sm:col-span-2' : ''}`}>
                 <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">{field.label}</span>
                 <input
                   value={values[field.key] ?? ''}
                   onChange={(e) => setValues((prev) => ({ ...prev, [field.key]: e.target.value }))}
-                  maxLength={80}
+                  maxLength={field.largo ? 400 : 80}
                   className={inputClass}
                 />
               </label>

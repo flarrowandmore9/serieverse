@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Loader2, Eye, EyeOff } from 'lucide-react';
 import Modal from '@/components/Modal';
+import Segmentos from '@/components/Segmentos';
 import { authRedirect, supabase, traspasarCuentaAnterior } from '@/lib/supabase';
 
 type AuthModalProps = {
@@ -8,6 +9,10 @@ type AuthModalProps = {
 };
 
 type Mode = 'login' | 'register';
+const MODOS: { value: Mode; label: string }[] = [
+  { value: 'login', label: 'Iniciar sesión' },
+  { value: 'register', label: 'Crear cuenta' },
+];
 
 function translateAuthError(message: string): string {
   if (/invalid login credentials/i.test(message)) return 'Correo o contraseña incorrectos.';
@@ -111,22 +116,16 @@ export default function AuthModal({ onClose }: AuthModalProps) {
   return (
     <Modal title={mode === 'login' ? 'Iniciar sesión' : 'Crear cuenta'} onClose={onClose} maxWidth="max-w-md">
       <div className="space-y-5">
-        <div className="grid grid-cols-2 rounded-xl bg-slate-100 p-1 text-sm font-semibold dark:bg-slate-800">
-          <button
-            type="button"
-            onClick={() => switchMode('login')}
-            className={`rounded-lg py-2 transition ${mode === 'login' ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white' : 'text-slate-500 hover:text-slate-800'}`}
-          >
-            Iniciar sesión
-          </button>
-          <button
-            type="button"
-            onClick={() => switchMode('register')}
-            className={`rounded-lg py-2 transition ${mode === 'register' ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white' : 'text-slate-500 hover:text-slate-800'}`}
-          >
-            Crear cuenta
-          </button>
-        </div>
+        <Segmentos
+          opciones={MODOS}
+          valor={mode}
+          onCambio={switchMode}
+          className="grid grid-cols-2 rounded-xl bg-slate-100 p-1 text-sm font-semibold dark:bg-slate-800"
+          gota="rounded-lg bg-white shadow-sm dark:bg-slate-700"
+          boton="rounded-lg py-2"
+          activo="text-slate-900 dark:text-white"
+          inactivo="text-slate-500 hover:text-slate-800 dark:text-slate-400"
+        />
 
         <form onSubmit={handleSubmit} className="space-y-4">
           {mode === 'register' && (

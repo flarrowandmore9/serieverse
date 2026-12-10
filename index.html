@@ -13,6 +13,9 @@
     <link rel="apple-touch-icon" href="/icon-180.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://iokuivkqygkrgnajmcjf.supabase.co" crossorigin />
+    <link rel="preconnect" href="https://image.tmdb.org" />
+    <link rel="preconnect" href="https://static.tvmaze.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
@@ -56,6 +59,9 @@
     </div>
     <script>
       (function () {
+        // Animaciones de la app (Mi cuenta › Animaciones): encendidas salvo que se hayan apagado.
+        try { if (localStorage.getItem('serieverse_animaciones') !== '0') document.documentElement.classList.add('anim'); }
+        catch (e) { document.documentElement.classList.add('anim'); }
         var a = document.getElementById('arranque');
         // En la app Android la animación la hace el propio móvil.
         if (/SerieVerseApp/.test(navigator.userAgent)) { a.remove(); return; }

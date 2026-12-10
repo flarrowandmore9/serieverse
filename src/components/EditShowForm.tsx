@@ -51,6 +51,8 @@ export default function EditShowForm({ show, onSaved, onCancel, onDeleted }: Edi
   const [usPlatforms, setUsPlatforms] = useState(show.us_platforms.join(', '));
   const [esPlatforms, setEsPlatforms] = useState(show.es_platforms.join(', '));
   const [cast, setCast] = useState<Character[]>(show.characters ?? []);
+  // Los programas de televisión no se ven en la app (catálogo, calendario, plataformas, noticias).
+  const [esPrograma, setEsPrograma] = useState(show.tv_type === 'programa');
 
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -148,11 +150,12 @@ export default function EditShowForm({ show, onSaved, onCancel, onDeleted }: Edi
         characters: cast
           .map((c) => ({ actor: c.actor.trim(), character: c.character.trim(), image: c.image.trim() }))
           .filter((c) => c.actor),
+        tv_type: esPrograma ? 'programa' : show.tv_type === 'programa' ? 'scripted' : (show.tv_type ?? null),
       };
 
       // Lo que la administradora cambia a mano queda protegido: la sincronización diaria ya no lo pisa.
       const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-      const lockable = ['title', 'synopsis_es', 'poster_url', 'us_platforms', 'es_platforms', 'tv_status', 'genres', 'network_name', 'runtime', 'characters', 'rating', 'premiered'];
+      const lockable = ['title', 'synopsis_es', 'poster_url', 'us_platforms', 'es_platforms', 'tv_status', 'genres', 'network_name', 'runtime', 'characters', 'rating', 'premiered', 'tv_type'];
       const locked = new Set<string>(show.admin_locked ?? []);
       for (const field of lockable) {
         if (!same(patch[field], (show as Record<string, any>)[field])) locked.add(field);
@@ -271,6 +274,14 @@ export default function EditShowForm({ show, onSaved, onCancel, onDeleted }: Edi
         <label className="block space-y-1.5">
           <span className="text-sm font-semibold text-slate-700 dark:text-slate-300">Ver en España</span>
           <input value={esPlatforms} onChange={(e) => setEsPlatforms(e.target.value)} className={inputClass} placeholder={formatPlatforms([])} />
+        </label>
+
+        <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-slate-200 px-3.5 py-3 dark:border-slate-700 sm:col-span-2">
+          <span>
+            <span className="block text-sm font-semibold text-slate-700 dark:text-slate-300">Es un programa de televisión</span>
+            <span className="block text-xs text-slate-500">Concurso, reality, entrevistas o informativo. No se verá en el catálogo ni en el calendario.</span>
+          </span>
+          <input type="checkbox" checked={esPrograma} onChange={(e) => setEsPrograma(e.target.checked)} className="h-5 w-5 shrink-0 accent-pastel-accent" />
         </label>
       </div>
 

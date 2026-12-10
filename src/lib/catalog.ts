@@ -1,6 +1,10 @@
 import { supabase } from '@/lib/supabase';
 import type { CalendarEpisode, Episode, EpisodeRole, Show, ShowListItem, SpecialTag } from '@/lib/types';
 import { normalizeList, normalizePlatformOrNetwork } from '@/lib/platforms';
+import { monthBounds } from '@/lib/format';
+
+// Solo series: fuera películas y programas de televisión (concursos, realities, entrevistas…).
+export const SOLO_SERIES = 'tv_type.is.null,tv_type.in.(scripted,animation,documentary)';
 
 const LIST_COLUMNS =
   'id, tvmaze_id, title, poster_url, synopsis_es, genres, tv_status, premiered, rating, imdb_id, network_name, us_platforms, es_platforms';
@@ -135,8 +139,17 @@ export function foldText(text: string): string {
   return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[øØ]/g, 'o').replace(/[łŁ]/g, 'l').replace(/[đĐ]/g, 'd').toLowerCase();
 }
 
-export async function fetchCatalog({ search, genre, sort }: CatalogQuery, limit: number, offset = 0): Promise<ShowListItem[]> {
-  let query = supabase.from('shows').select(LIST_COLUMNS).or('tv_type.is.null,tv_type.neq.movie');
+export async function fetchCatalog(
+  { search, genre, sort }: CatalogQuery,
+  limit: number,
+  offset = 0,
+  /** Para la administración: incluye también los programas (no las películas). */
+  conProgramas = false,
+): Promise<ShowListItem[]> {
+  let query = supabase
+    .from('shows')
+    .select(conProgramas ? `${LIST_COLUMNS}, tv_type` : LIST_COLUMNS)
+    .or(conProgramas ? 'tv_type.is.null,tv_type.neq.movie' : SOLO_SERIES);
   const term = search.trim();
   if (term) query = query.ilike('title_search', `%${escapeLike(foldText(term))}%`);
   if (genre) {
@@ -151,7 +164,8 @@ export async function fetchCatalog({ search, genre, sort }: CatalogQuery, limit:
   const { data, error } = await query.order('title').order('id').range(offset, offset + limit - 1);
   if (error) throw new Error(error.message);
 
-  return ((data ?? []) as ShowListItem[]).filter((item) => isTvSeriesOnly(item));
+  const lista = (data ?? []) as unknown as ShowListItem[];
+  return conProgramas ? lista : lista.filter((item) => isTvSeriesOnly(item));
 }
 
 /** Un solo episodio por serie, temporada y número (los repetidos de TVMaze o añadidos a mano). */
@@ -176,7 +190,7 @@ export async function countShowsByNames(names: string[]): Promise<number> {
     .from('shows')
     .select('id', { count: 'exact', head: true })
     .or(`network_name.in.(${quoted}),us_platforms.ov.{${quoted}},es_platforms.ov.{${quoted}}`)
-    .or('tv_type.is.null,tv_type.neq.movie');
+    .or(SOLO_SERIES);
   if (error) throw new Error(error.message);
   return count ?? 0;
 }
@@ -188,7 +202,7 @@ export async function fetchShowsByNames(names: string[], offset: number, limit: 
     .from('shows')
     .select(LIST_COLUMNS)
     .or(`network_name.in.(${quoted}),us_platforms.ov.{${quoted}},es_platforms.ov.{${quoted}}`)
-    .or('tv_type.is.null,tv_type.neq.movie')
+    .or(SOLO_SERIES)
     .order('premiered', { ascending: false, nullsFirst: false })
     .order('id')
     .range(offset, offset + limit - 1);
@@ -247,6 +261,7 @@ export async function fetchShowsForPlatform(platforms: string[], scope: 'us' | '
   const { data, error } = await supabase
     .from('shows')
     .select(LIST_COLUMNS)
+    .or(SOLO_SERIES)
     .order('title')
     .limit(2000);
   if (error) throw new Error(error.message);
@@ -307,54 +322,127 @@ async function withRetry<T extends { error: unknown }>(run: () => PromiseLike<T>
   return result;
 }
 
-export async function fetchCalendarEpisodes(start: string, end: string): Promise<CalendarEpisodeWithSpain[]> {
-  // La base de datos entrega como mucho 1.000 filas por consulta: se piden por páginas.
-  const data: unknown[] = [];
+type FilaCalendario = {
+  tvmaze_episode_id: number;
+  season: number;
+  number: number;
+  name: string | null;
+  name_es: string | null;
+  airdate: string;
+  runtime: number | null;
+  role_override: string | null;
+  special_tag: string | null;
+  show_id: number;
+  title: string;
+  poster_url: string | null;
+  tv_status: string | null;
+  genres: string | null;
+  tv_type: string | null;
+  network_name: string | null;
+  episode_role: EpisodeRole | null;
+};
+
+// Meses ya pedidos en esta sesión (5 minutos): volver a un mes o pasar al siguiente es inmediato.
+const CACHE_CALENDARIO = 5 * 60 * 1000;
+const mesesPedidos = new Map<string, { hora: number; filas: Promise<FilaCalendario[]> }>();
+
+async function pedirMes(start: string, end: string): Promise<FilaCalendario[]> {
+  // Una sola llamada a la base de datos calcula el mes entero con el papel de cada episodio.
+  const filas: FilaCalendario[] = [];
   for (let from = 0; ; from += 1000) {
-    const { data: page, error } = await withRetry(() =>
-      supabase
-        .from('episodes')
-        .select(
-          'tvmaze_episode_id, season, number, name, name_es, airdate, runtime, role_override, special_tag, show:shows!inner(id, title, poster_url, tv_status, genres, tv_type, network_name)',
-        )
-        .gte('airdate', start)
-        .lte('airdate', end)
-        .order('airdate')
-        .order('tvmaze_episode_id')
-        .range(from, from + 999),
+    const { data, error } = await withRetry(() =>
+      supabase.rpc('calendario_mes', { p_desde: start, p_hasta: end }).range(from, from + 999),
     );
-    if (error) throw new Error(error.message);
-    data.push(...(page ?? []));
-    if (!page || page.length < 1000) break;
+    if (error) throw new Error((error as { message?: string }).message ?? 'Error del calendario');
+    const pagina = (data ?? []) as FilaCalendario[];
+    filas.push(...pagina);
+    if (pagina.length < 1000) break;
   }
+  return filas;
+}
+
+function filasDelMes(start: string, end: string, fresco = false): Promise<FilaCalendario[]> {
+  const clave = `${start}|${end}`;
+  const guardado = mesesPedidos.get(clave);
+  if (!fresco && guardado && Date.now() - guardado.hora < CACHE_CALENDARIO) return guardado.filas;
+  const filas = pedirMes(start, end);
+  mesesPedidos.set(clave, { hora: Date.now(), filas });
+  filas.catch(() => mesesPedidos.delete(clave));
+  return filas;
+}
+
+/** Pide un mes por adelantado, sin esperar (el anterior y el siguiente al que se está viendo). */
+export function precargarCalendario(start: string, end: string): void {
+  filasDelMes(start, end).catch(() => undefined);
+}
+
+export async function fetchCalendarEpisodes(start: string, end: string, fresco = false): Promise<CalendarEpisodeWithSpain[]> {
+  const filas = await filasDelMes(start, end, fresco);
+  const conSerie = filas.map((f) => ({
+    tvmaze_episode_id: f.tvmaze_episode_id,
+    season: f.season,
+    number: f.number,
+    name: f.name,
+    name_es: f.name_es,
+    airdate: f.airdate,
+    runtime: f.runtime,
+    role_override: f.role_override,
+    special_tag: f.special_tag,
+    episode_role: f.episode_role,
+    show: {
+      id: f.show_id,
+      title: f.title,
+      poster_url: f.poster_url,
+      tv_status: f.tv_status,
+      genres: f.genres,
+      tv_type: f.tv_type,
+      network_name: f.network_name,
+    },
+  }));
   const episodes = dedupeEpisodes(
-    ((data ?? []) as unknown as (Omit<CalendarEpisode, 'role'> & { show?: any })[]).filter((ep) => isTvSeriesOnly(ep.show)),
+    (conSerie as unknown as (Omit<CalendarEpisode, 'role'> & { show?: any; episode_role: EpisodeRole | null })[]).filter((ep) =>
+      isTvSeriesOnly(ep.show),
+    ),
     true,
   );
-  if (episodes.length === 0) return [];
-
-  // Por bloques: una lista enorme de identificadores no cabe en una sola dirección web.
-  const ids = episodes.map((episode) => episode.tvmaze_episode_id);
-  const roleRows: { tvmaze_episode_id: number; episode_role: EpisodeRole }[] = [];
-  for (let i = 0; i < ids.length; i += 300) {
-    const { data: roles, error: roleError } = await withRetry(() =>
-      supabase.from('episode_roles').select('tvmaze_episode_id, episode_role').in('tvmaze_episode_id', ids.slice(i, i + 300)),
-    );
-    if (roleError) throw new Error(roleError.message);
-    roleRows.push(...((roles ?? []) as typeof roleRows));
-  }
-  const roleById = new Map(roleRows.map((row) => [row.tvmaze_episode_id, row.episode_role]));
-  return episodes.map((episode) => {
+  return episodes.map(({ episode_role, ...episode }) => {
     const esPremiere = isEpisodeSpainPremiere(episode.tvmaze_episode_id, episode.role_override);
-    const resolvedRole: ExtendedEpisodeRole = esPremiere
-      ? 'spain_premiere'
-      : (roleById.get(episode.tvmaze_episode_id) ?? 'regular');
+    const resolvedRole: ExtendedEpisodeRole = esPremiere ? 'spain_premiere' : (episode_role ?? 'regular');
     return {
       ...episode,
       role: resolvedRole,
       isSpainPremiere: esPremiere,
     };
   });
+}
+
+/** Meses que toca un tramo de días (una semana puede caer entre dos). */
+function mesesDelTramo(start: string, end: string): { start: string; end: string }[] {
+  const [y1, m1] = start.split('-').map(Number);
+  const [y2, m2] = end.split('-').map(Number);
+  const meses: { start: string; end: string }[] = [];
+  let y = y1;
+  let m = m1 - 1;
+  while (y < y2 || (y === y2 && m <= m2 - 1)) {
+    meses.push(monthBounds(y, m));
+    m += 1;
+    if (m > 11) {
+      m = 0;
+      y += 1;
+    }
+  }
+  return meses;
+}
+
+/** Episodios entre dos días cualesquiera, a partir de los meses ya pedidos (comparten la caché). */
+export async function fetchCalendarRange(start: string, end: string, fresco = false): Promise<CalendarEpisodeWithSpain[]> {
+  const partes = await Promise.all(mesesDelTramo(start, end).map((m) => fetchCalendarEpisodes(m.start, m.end, fresco)));
+  return partes.flat().filter((e) => e.airdate && e.airdate >= start && e.airdate <= end);
+}
+
+/** Pide por adelantado los meses de un tramo. */
+export function precargarTramo(start: string, end: string): void {
+  mesesDelTramo(start, end).forEach((m) => precargarCalendario(m.start, m.end));
 }
 
 export const SPECIAL_TAG_LABELS: Record<NonNullable<SpecialTag>, string> = {
@@ -377,6 +465,7 @@ export async function fetchShowsByTmdbIds(ids: number[]): Promise<Map<number, { 
     const { data, error } = await supabase
       .from('shows')
       .select('id, title, poster_url, tmdb_id')
+      .or(SOLO_SERIES)
       .in('tmdb_id', ids.slice(i, i + 150));
     if (error) throw error;
     for (const s of data ?? []) if (s.tmdb_id) out.set(s.tmdb_id, { id: s.id, title: s.title, poster_url: s.poster_url });

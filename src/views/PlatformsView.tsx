@@ -7,8 +7,14 @@ import { useAsyncData } from '@/hooks/useAsyncData';
 import { usePagedList } from '@/hooks/usePagedList';
 import { countShowsByNames, fetchShowsByNames } from '@/lib/catalog';
 import { CHOICES, type Category, type Region } from '@/lib/canales';
+import Segmentos from '@/components/Segmentos';
 
 type PlatformsViewProps = { onOpenShow: (showId: number) => void; onRequireLogin: () => void };
+
+const CATEGORIAS: { value: Category; label: string }[] = [
+  { value: 'networks', label: 'Cadenas' },
+  { value: 'platforms', label: 'Plataformas' },
+];
 
 const REGIONS: { value: Region; label: string }[] = [
   { value: 'all', label: 'Todos' },
@@ -42,38 +48,28 @@ export default function PlatformsView({ onOpenShow, onRequireLogin }: PlatformsV
       </header>
 
       <div className="flex flex-wrap gap-3">
-        <div className="inline-flex rounded-xl bg-slate-100 p-1 text-sm font-semibold dark:bg-slate-800">
-          {REGIONS.map((item) => (
-            <button
-              key={item.value}
-              type="button"
-              onClick={() => setRegion(item.value)}
-              className={`rounded-lg px-5 py-2 transition ${
-                region === item.value
-                  ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white'
-                  : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-        <div className="inline-flex rounded-xl bg-pastel-rose/60 p-1 text-sm font-semibold dark:bg-slate-800">
-          {(['networks', 'platforms'] as Category[]).map((item) => (
-            <button
-              key={item}
-              type="button"
-              onClick={() => setCategory(item)}
-              className={`rounded-lg px-5 py-2 transition ${
-                category === item
-                  ? 'bg-pastel-accent text-white shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-              }`}
-            >
-              {item === 'networks' ? 'Cadenas' : 'Plataformas'}
-            </button>
-          ))}
-        </div>
+        <Segmentos
+          etiqueta="País"
+          opciones={REGIONS}
+          valor={region}
+          onCambio={setRegion}
+          className="inline-flex rounded-xl bg-slate-100 p-1 text-sm font-semibold dark:bg-slate-800"
+          gota="rounded-lg bg-white shadow-sm dark:bg-slate-700"
+          boton="rounded-lg px-5 py-2"
+          activo="text-slate-900 dark:text-white"
+          inactivo="text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100"
+        />
+        <Segmentos
+          etiqueta="Tipo"
+          opciones={CATEGORIAS}
+          valor={category}
+          onCambio={setCategory}
+          className="inline-flex rounded-xl bg-pastel-rose/60 p-1 text-sm font-semibold dark:bg-slate-800"
+          gota="rounded-lg bg-pastel-accent shadow-sm"
+          boton="rounded-lg px-5 py-2"
+          activo="text-white"
+          inactivo="text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+        />
       </div>
 
       <div className="space-y-8">
@@ -112,8 +108,8 @@ export default function PlatformsView({ onOpenShow, onRequireLogin }: PlatformsV
         )}
         {list.items.length > 0 && (
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-            {list.items.map((show) => (
-              <ShowCard key={show.id} show={show} onOpen={onOpenShow} onRequireLogin={onRequireLogin} />
+            {list.items.map((show, i) => (
+              <ShowCard key={show.id} orden={i} show={show} onOpen={onOpenShow} onRequireLogin={onRequireLogin} />
             ))}
           </div>
         )}

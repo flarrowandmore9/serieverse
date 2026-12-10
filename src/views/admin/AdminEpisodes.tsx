@@ -42,7 +42,7 @@ export default function AdminEpisodes() {
     try {
       await updateEpisode(episodeId, {
         name: (data.get('name') as string)?.trim() || null,
-        airdate: data.get('airdate') as string,
+        airdate: (data.get('airdate') as string) || null,
         runtime: data.get('runtime') ? Number(data.get('runtime')) : null,
         episode_type: (data.get('episode_type') as string)?.trim() || null,
       });
@@ -131,7 +131,7 @@ export default function AdminEpisodes() {
                               </label>
                               <label className="block space-y-1">
                                 <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Fecha de emisión</span>
-                                <input name="airdate" type="date" defaultValue={episode.airdate} required className={inputClass} />
+                                <input name="airdate" type="date" defaultValue={episode.airdate ?? ''} className={inputClass} />
                               </label>
                               <label className="block space-y-1">
                                 <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Duración (min)</span>
@@ -160,7 +160,7 @@ export default function AdminEpisodes() {
                                 {episode.name ?? 'Sin título'}
                               </p>
                               <p className="text-xs text-slate-500">
-                                {formatDate(episode.airdate)}{episode.runtime ? ` · ${episode.runtime} min` : ''}
+                                {episode.airdate ? formatDate(episode.airdate) : 'Sin fecha'}{episode.runtime ? ` · ${episode.runtime} min` : ''}
                                 {episode.episode_type && episode.episode_type !== 'regular' ? ` · ${episode.episode_type}` : ''}
                               </p>
                             </div>

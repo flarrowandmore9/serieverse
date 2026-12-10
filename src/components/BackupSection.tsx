@@ -1,6 +1,7 @@
 import { useEffect, useState, type ChangeEvent } from 'react';
 import { DatabaseBackup, FolderSync, Loader2, Upload } from 'lucide-react';
 import { crearCopia, guardarArchivo, recuperarCopia } from '@/lib/backup';
+import { avisar, vibrar } from '@/lib/animaciones';
 
 const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;
 
@@ -28,6 +29,8 @@ export default function BackupSection() {
       const { json, nombre, resumen } = await crearCopia();
       const ok = await guardarArchivo(nombre, json);
       if (ok) {
+        avisar('Copia guardada');
+        vibrar('ok');
         setAviso(
           `Copia guardada: ${plural(resumen.series, 'serie', 'series')} en tu lista y ${plural(resumen.episodios, 'episodio visto', 'episodios vistos')}.`,
         );
@@ -57,6 +60,7 @@ export default function BackupSection() {
       if (!r.lista && !r.vistos && !r.carpetas) texto = 'Copia recuperada. Ya tenías todo lo que contenía.';
       if (r.sin_encontrar) texto += ` ${plural(r.sin_encontrar, 'serie de la copia ya no está', 'series de la copia ya no están')} en el catálogo.`;
       setAviso(texto);
+      avisar('Copia recuperada');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo recuperar la copia.');
     } finally {

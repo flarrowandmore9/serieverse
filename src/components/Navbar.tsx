@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Bookmark, CalendarDays, Clapperboard, LayoutGrid, LogIn, Moon, MessageSquare, Newspaper, Search, Shield, Sun, Tv, Download, UserRound, type LucideIcon } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useAppSettings } from '@/hooks/useAppSettings';
 import { triggerCatalogSync } from '@/lib/admin';
 import type { ViewId } from '@/lib/types';
+import { useMarcaDeslizante } from '@/hooks/useMarcaDeslizante';
+import { useHayCarga } from '@/lib/franja';
 
 
 type NavbarProps = {
@@ -24,11 +26,21 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'suggestions', label: 'Sugerencias', icon: MessageSquare },
 ];
 
+const EN_EL_APK = typeof navigator !== 'undefined' && /SerieVerseApp/.test(navigator.userAgent);
+
 export default function Navbar({ view, onNavigate, onOpenAuth, onOpenInstall, onOpenSearch }: NavbarProps) {
   const { session, profile, isAdmin } = useAuth();
   const settings = useAppSettings();
   const [dark, setDark] = useState(() => localStorage.getItem('theme') === 'dark');
   const [syncing, setSyncing] = useState(false);
+  // La pastilla del menú se desliza de una sección a otra.
+  const menu = useRef<HTMLElement>(null);
+  const menuMarca = useRef<HTMLSpanElement>(null);
+  const menuMovil = useRef<HTMLElement>(null);
+  const menuMovilMarca = useRef<HTMLSpanElement>(null);
+  useMarcaDeslizante(menu, menuMarca, '[aria-current="page"]', view);
+  useMarcaDeslizante(menuMovil, menuMovilMarca, '[aria-current="page"]', view, { centrar: true });
+  const cargando = useHayCarga();
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark);
@@ -51,7 +63,8 @@ export default function Navbar({ view, onNavigate, onOpenAuth, onOpenInstall, on
   };
 
   return (
-    <header className="sticky top-0 z-40 border-b border-slate-200/70 bg-white/90 backdrop-blur-md transition-colors dark:border-slate-800/80 dark:bg-slate-950/90">
+    <header className="sticky top-0 z-40 border-b border-slate-200/70 bg-white transition-colors dark:border-slate-800/80 dark:bg-slate-950 md:bg-white/90 md:backdrop-blur-md md:dark:bg-slate-950/90">
+      <div aria-hidden="true" className={`sv-franja ${cargando ? 'on' : ''}`}><i /></div>
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
         <button type="button" onClick={() => onNavigate('catalog')} className="flex shrink-0 items-center gap-3">
           <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-tr from-pastel-rose via-pastel-lavender to-pastel-sage text-pastel-accent shadow-sm dark:from-pastel-roseDark dark:via-pastel-lavenderDark dark:to-pastel-sageDark dark:text-pastel-rose">
@@ -62,7 +75,8 @@ export default function Navbar({ view, onNavigate, onOpenAuth, onOpenInstall, on
           </span>
         </button>
 
-        <nav className="hidden items-center gap-1 md:flex" aria-label="Principal">
+        <nav ref={menu} className="relative hidden items-center gap-1 md:flex" aria-label="Principal">
+          <span ref={menuMarca} aria-hidden="true" className="sv-marca inset-y-0 rounded-xl bg-pastel-rose dark:bg-pastel-roseDark" />
           <NavButton item={{ id: 'catalog', label: settings.nav_catalog ?? 'Catálogo', icon: LayoutGrid }} active={view === 'catalog'} onClick={() => onNavigate('catalog')} />
           <NavButton item={{ id: 'calendar', label: settings.nav_calendar ?? 'Calendario', icon: CalendarDays }} active={view === 'calendar'} onClick={() => onNavigate('calendar')} />
           <NavButton item={{ id: 'news', label: 'Noticias', icon: Newspaper }} active={view === 'news'} onClick={() => onNavigate('news')} />
@@ -81,14 +95,18 @@ export default function Navbar({ view, onNavigate, onOpenAuth, onOpenInstall, on
           >
             <Search className="h-4 w-4" />
           </button>
-          <button
-            type="button"
-            onClick={onOpenInstall}
-            className="hidden items-center gap-2 rounded-xl bg-pastel-sage px-3 py-2 text-xs font-semibold text-emerald-800 transition hover:opacity-90 dark:bg-pastel-sageDark dark:text-emerald-200 sm:flex"
-          >
-            <Download className="h-4 w-4" />
-            {settings.btn_download ?? 'Instalar App'}
-          </button>
+          {/* En el móvil queda solo el icono; dentro de la app de Android no hace falta. */}
+          {!EN_EL_APK && (
+            <button
+              type="button"
+              onClick={onOpenInstall}
+              aria-label={settings.btn_download ?? 'Instalar App'}
+              className="flex items-center gap-2 rounded-xl bg-pastel-sage p-2 text-xs font-semibold text-emerald-800 transition hover:opacity-90 dark:bg-pastel-sageDark dark:text-emerald-200 sm:px-3"
+            >
+              <Download className="h-4 w-4" />
+              <span className="hidden sm:inline">{settings.btn_download ?? 'Instalar App'}</span>
+            </button>
+          )}
 
           {/* Botón de Sincronización Manual (Solo visible para Administradora) */}
           {isAdmin && (
@@ -130,7 +148,7 @@ export default function Navbar({ view, onNavigate, onOpenAuth, onOpenInstall, on
             title="Modo día / noche"
             className="rounded-xl bg-slate-100 p-2 text-slate-600 transition hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
           >
-            {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            {dark ? <Sun key="sol" className="sv-tema h-4 w-4" /> : <Moon key="luna" className="sv-tema h-4 w-4" />}
           </button>
 
           {session && profile ? (
@@ -159,7 +177,8 @@ export default function Navbar({ view, onNavigate, onOpenAuth, onOpenInstall, on
         </div>
       </div>
 
-      <nav className="flex gap-1 overflow-x-auto border-t border-slate-100 px-4 py-2 dark:border-slate-800 md:hidden" aria-label="Principal móvil">
+      <nav ref={menuMovil} className="relative flex gap-1 overflow-x-auto border-t border-slate-100 px-4 py-2 dark:border-slate-800 md:hidden" aria-label="Principal móvil">
+        <span ref={menuMovilMarca} aria-hidden="true" className="sv-marca inset-y-2 rounded-xl bg-pastel-rose dark:bg-pastel-roseDark" />
         <NavButton item={{ id: 'catalog', label: settings.nav_catalog ?? 'Catálogo', icon: LayoutGrid }} active={view === 'catalog'} onClick={() => onNavigate('catalog')} compact />
         <NavButton item={{ id: 'calendar', label: settings.nav_calendar ?? 'Calendario', icon: CalendarDays }} active={view === 'calendar'} onClick={() => onNavigate('calendar')} compact />
         <NavButton item={{ id: 'news', label: 'Noticias', icon: Newspaper }} active={view === 'news'} onClick={() => onNavigate('news')} compact />
@@ -185,13 +204,13 @@ function NavButton({ item, active, onClick, compact = false }: NavButtonProps) {
       type="button"
       onClick={onClick}
       aria-current={active ? 'page' : undefined}
-      className={`flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+      className={`relative z-[1] flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors duration-300 ${
         active
-          ? 'bg-pastel-rose text-pastel-accentHover dark:bg-pastel-roseDark dark:text-pastel-rose'
+          ? 'text-pastel-accentHover dark:text-pastel-rose'
           : 'text-slate-700 hover:bg-pastel-rose/50 dark:text-slate-200 dark:hover:bg-pastel-roseDark/50'
       } ${compact ? 'whitespace-nowrap' : ''}`}
     >
-      <Icon className="h-4 w-4 text-pastel-accent" />
+      <Icon className={`h-4 w-4 text-pastel-accent ${active ? `sv-i-${item.id}` : ''}`} />
       {item.label}
     </button>
   );

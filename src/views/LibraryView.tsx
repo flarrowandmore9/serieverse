@@ -1,10 +1,14 @@
-import { useMemo, useState, type FormEvent } from 'react';
-import { ArrowDownAZ, Plus, Trash2, Tv } from 'lucide-react';
+import { useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
+import { ArrowDownAZ, Plus, Trash2 } from 'lucide-react';
 import { EmptyState, ErrorState, LoadingState } from '@/components/PageStates';
 import { useAsyncData } from '@/hooks/useAsyncData';
-import { createFolder, deleteFolder, fetchFolders, fetchListEntries, moveListItem, removeListItem } from '@/lib/userData';
-import { posterSrc } from '@/lib/images';
+import { addToList, createFolder, deleteFolder, fetchFolders, fetchListEntries, moveListItem, removeListItem } from '@/lib/userData';
+import Cartel from '@/components/Cartel';
+import { avisar, tomarRecientes, vibrar } from '@/lib/animaciones';
+import { useMarcaDeslizante } from '@/hooks/useMarcaDeslizante';
+import { useFranja } from '@/lib/franja';
 import ContinueWatching from '@/components/ContinueWatching';
+import TirarParaActualizar from '@/components/TirarParaActualizar';
 import LibrarySettings from '@/components/LibrarySettings';
 
 type LibraryViewProps = {
@@ -16,12 +20,24 @@ type SortMode = 'recent' | 'title';
 export default function LibraryView({ onOpenShow }: LibraryViewProps) {
   const folders = useAsyncData(fetchFolders, []);
   const entries = useAsyncData(fetchListEntries, []);
+  // Al tirar para actualizar, «Seguir viendo» también se vuelve a pedir.
+  const [vuelta, setVuelta] = useState(0);
   const [activeFolder, setActiveFolder] = useState<string>('Todas');
   const [newFolder, setNewFolder] = useState('');
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [sortMode, setSortMode] = useState<SortMode>('recent');
   const [manageMode, setManageMode] = useState(false);
+  // Las que se están quitando encogen antes de irse.
+  const [saliendo, setSaliendo] = useState<Set<number>>(new Set());
+  // Las guardadas hace un momento entran con un salto y un brillo.
+  const [recientes] = useState(tomarRecientes);
+  // Al cambiar de carpeta, la marca se desliza y las fichas entran desde su lado.
+  const [lado, setLado] = useState('');
+  const carpetas = useRef<HTMLDivElement>(null);
+  const carpetaMarca = useRef<HTMLSpanElement>(null);
+  const cargandoTodo = !folders.data || !entries.data;
+  useFranja((folders.loading || entries.loading) && !cargandoTodo);
 
   const folderNames = useMemo(() => {
     const names = folders.data ?? [];
@@ -77,13 +93,30 @@ export default function LibraryView({ onOpenShow }: LibraryViewProps) {
     }
   };
 
-  const removeEntry = async (itemId: number) => {
+  const removeEntry = async (itemId: number, showId: number, folder: string) => {
     setBusyId(itemId);
     setActionError(null);
+    vibrar();
+    setSaliendo((prev) => new Set(prev).add(itemId));
     try {
-      await removeListItem(itemId);
+      await Promise.all([removeListItem(itemId), new Promise((r) => window.setTimeout(r, 300))]);
       entries.reload();
+      avisar('Quitada de Mis Listas', {
+        deshacer: () => {
+          void addToList(showId, folder)
+            .then(() => {
+              vibrar('ok');
+              entries.reload();
+            })
+            .catch(() => setActionError('No se pudo volver a añadir la serie.'));
+        },
+      });
     } catch {
+      setSaliendo((prev) => {
+        const next = new Set(prev);
+        next.delete(itemId);
+        return next;
+      });
       setActionError('No se pudo quitar la serie. Inténtalo de nuevo.');
     } finally {
       setBusyId(null);
@@ -91,31 +124,50 @@ export default function LibraryView({ onOpenShow }: LibraryViewProps) {
   };
 
   const tabs = ['Todas', ...folderNames];
+  useMarcaDeslizante(carpetas, carpetaMarca, '[data-carpeta][aria-pressed="true"]', `${activeFolder}|${tabs.join('|')}`, { vertical: true });
+  const elegirCarpeta = (name: string) => {
+    if (name === activeFolder) return;
+    setLado(tabs.indexOf(name) > tabs.indexOf(activeFolder) ? 'v-der' : 'v-izq');
+    vibrar();
+    setActiveFolder(name);
+  };
 
   return (
     <section className="space-y-8">
+      <TirarParaActualizar
+        onActualizar={() => {
+          folders.reload();
+          entries.reload();
+          setVuelta((v) => v + 1);
+        }}
+        ocupado={folders.loading || entries.loading}
+        hueco="-mb-8"
+      />
       <header className="space-y-2">
         <p className="text-xs font-bold uppercase tracking-[0.2em] text-pastel-accent">Mis Listas</p>
         <h1 className="text-2xl font-black text-slate-900 dark:text-white sm:text-3xl">Tus series guardadas</h1>
         <p className="max-w-xl text-sm text-slate-600 dark:text-slate-300">Organízalas en carpetas para saber qué ves, qué tienes pendiente y qué te encanta.</p>
       </header>
 
-      <ContinueWatching onOpenShow={onOpenShow} />
+      <ContinueWatching key={vuelta} onOpenShow={onOpenShow} />
 
-      {(folders.loading || entries.loading) && <LoadingState label="Cargando tu lista..." />}
+      {cargandoTodo && (folders.loading || entries.loading) && <LoadingState label="Cargando tu lista..." />}
       {(folders.error || entries.error) && (
         <ErrorState message={folders.error ?? entries.error ?? ''} onRetry={() => { folders.reload(); entries.reload(); }} />
       )}
 
       {folders.data && entries.data && (
         <div className="space-y-6">
-          <div className="flex flex-wrap items-center gap-2">
+          <div ref={carpetas} className="relative flex flex-wrap items-center gap-2">
+            <span ref={carpetaMarca} aria-hidden="true" className="sv-marca rounded-full bg-pastel-accent shadow-sm" />
             {tabs.map((name) => (
               <button
                 key={name}
                 type="button"
-                onClick={() => setActiveFolder(name)}
-                className={`rounded-full px-4 py-2 text-sm font-semibold transition ${activeFolder === name ? 'bg-pastel-accent text-white shadow-sm' : 'bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-pastel-rose/40 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700'}`}
+                data-carpeta
+                aria-pressed={activeFolder === name}
+                onClick={() => elegirCarpeta(name)}
+                className={`relative z-[1] rounded-full px-4 py-2 text-sm font-semibold transition-colors duration-300 ${activeFolder === name ? 'text-white ring-1 ring-transparent' : 'bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-pastel-rose/40 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700'}`}
               >
                 {name}
               </button>
@@ -183,30 +235,39 @@ export default function LibraryView({ onOpenShow }: LibraryViewProps) {
           {visible.length === 0 ? (
             <EmptyState message="Esta lista está vacía. Añade series desde el catálogo." />
           ) : (
-            <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-              {visible.map((entry) => {
+            <ul key={activeFolder} className={`grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 ${lado}`}>
+              {visible.map((entry, i) => {
                 const busy = busyId === entry.id;
+                const sale = saliendo.has(entry.id);
+                const nueva = recientes.has(entry.show.id);
                 return (
-                  <li key={entry.id} className="flex flex-col gap-3">
+                  <li
+                    key={entry.id}
+                    data-pulsa
+                    style={{ '--i': i % 30 } as CSSProperties}
+                    className={`flex flex-col gap-3 rounded-2xl ${sale ? 'sv-encoge' : nueva ? 'sv-recien' : 'sv-entra'}`}
+                  >
                     <div className="relative aspect-[2/3] overflow-hidden rounded-2xl bg-slate-200 shadow-sm dark:bg-slate-800">
                       <button
                         type="button"
                         onClick={() => onOpenShow(entry.show.id)}
                         aria-label={`Ver ficha de ${entry.show.title}`}
-                        className="absolute inset-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-pastel-accent"
+                        className="sv-abre absolute inset-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-pastel-accent"
                       >
-                        {entry.show.poster_url ? (
-                          <img src={posterSrc(entry.show.poster_url, 'md') ?? undefined} alt="" loading="lazy" className="h-full w-full object-cover transition duration-500 hover:scale-105" />
-                        ) : (
-                          <span className="flex h-full w-full items-center justify-center text-slate-400"><Tv className="h-10 w-10" /></span>
-                        )}
+                        <Cartel
+                          url={entry.show.poster_url}
+                          tam="md"
+                          prioridad={i < 4}
+                          icono="h-10 w-10"
+                          className="h-full w-full object-cover transition-[opacity,transform] duration-500 hover:scale-105"
+                        />
                       </button>
                       <button
                         type="button"
                         aria-label="Quitar de mi lista"
                         disabled={busy}
-                        onClick={() => removeEntry(entry.id)}
-                        className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-[10px] bg-slate-900/55 text-white shadow-sm backdrop-blur-md transition hover:bg-rose-600 disabled:opacity-60"
+                        onClick={() => removeEntry(entry.id, entry.show.id, entry.folder)}
+                        className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-[10px] bg-slate-900/70 text-white shadow-sm transition hover:bg-rose-600 disabled:opacity-60"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>

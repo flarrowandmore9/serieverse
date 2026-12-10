@@ -1,15 +1,35 @@
-# SerieVerse 4.0
+# SerieVerse 6.1
 
 Web y APK de SerieVerse. Mismo diseño que la versión anterior, con lo añadido en la propuesta.
 
 ## Qué hay en esta carpeta
 
-- `SerieVerse 4.0.apk`: la app para Android (Android 8 o posterior). Se instala a mano.
-- `SerieVerse 4.0 Bolt.zip` (en la carpeta de arriba): el mismo proyecto para importarlo en Bolt. Es la web idéntica a la del APK, sin la parte Android.
+- `SerieVerse 6.1.apk`: la app para Android (Android 8 o posterior). Se instala a mano, encima de la anterior. También se descarga desde «Instalar» › «App para Android».
+- `SerieVerse 6.1 Bolt.zip` (en la carpeta de arriba): el mismo proyecto para importarlo en Bolt. Es la web idéntica a la del APK, sin la parte Android.
 - `src/`: la web (React + Vite + Tailwind).
 - `android/`: el proyecto Android que envuelve la web y añade widgets y avisos.
 - `supabase/`: base de datos (`migrations/`) y funciones (`functions/`).
 - `docs/migraciones-originales/`: las migraciones de la versión anterior, solo como referencia.
+
+## Novedades de la 6.1
+
+- Más rápida en el móvil. Las fichas y los botones sobre los carteles ya no llevan desenfoque, que era lo que más frenaba al pintar decenas de fichas a la vez. Las fichas entran en cascada más corta y ligera.
+- Carteles con reflejo mientras llegan y fundido al llegar. Solo brilla lo que está en pantalla. Los primeros de cada pantalla se piden antes.
+- El catálogo abre al instante: guarda la primera página de la última vez y la cambia por la nueva al llegar. Mientras no hay nada, salen fichas de espera.
+- Calendario en tres formas: Mes, Semana y Lista. Se recuerda la elegida. Semana muestra los siete días con sus estrenos; Lista, los días del mes que tienen algo, desde hoy (los anteriores, con un botón).
+- Menús y pestañas con marca que se desliza: menú principal, carpetas de Mis Listas, orden del catálogo, pestañas de la ficha y todas las pestañas líquidas. En la 6.0 la marca saltaba sin deslizarse; arreglado.
+- Más movimiento: cada icono del menú hace su gesto, franja de carga bajo la cabecera, ventanas que se cierran bajando y se arrastran hacia abajo, buscador que baja desde arriba con puntos mientras busca, temporadas que se despliegan con episodios en cascada y anillo en el próximo por ver, cifras de Mis Listas que suben, barras con brillo y un «play» que las recorre, deslizar una serie de Seguir viendo a la derecha para marcar el siguiente episodio, aviso con deshacer al marcar o quitar, serie recién guardada que entra con un salto, interruptores elásticos, sol y luna que giran, vacíos con la claqueta flotando.
+
+## Novedades de la 6.0
+
+- Solo series: los programas de televisión (concursos, realities, entrevistas, informativos, galas…) quedan con tipo `programa` y no salen en Todo, la búsqueda, Plataformas, el calendario, Noticias ni los widgets públicos. Se marcan solos por los géneros y por el tipo de TVMaze o TMDB. Quien ya tenía uno en su lista lo sigue viendo en Mis Listas. La administradora lo corrige en «Editar serie» › «Es un programa de televisión»; esa marca no la cambia la sincronización. En Administración › Series, el buscador encuentra también los programas (con la etiqueta «Programa · oculto»). Las series documentales se quedan.
+- Calendario rápido: una sola consulta (`calendario_mes`) devuelve el mes con el tipo de cada episodio ya calculado. Los meses anterior y siguiente se cargan en segundo plano.
+- Mis Listas › Seguir viendo: desplegable. Cerrado ocupa una línea con los carteles de las series más recientes y el total; abierto, la lista completa. Recuerda cómo se dejó; la primera vez sale cerrado.
+- Instalar › App para Android: enlace al APK, alojado en el almacenamiento de Supabase (`descargas/SerieVerse.apk`). El enlace y el texto de versión y tamaño se cambian en Administración › Ajustes (`apk_url`, `apk_info`). No sale dentro del APK; en iPhone sale en gris. En el móvil el botón «Instalar» queda como icono.
+- Noticias automáticas (`noticias_auto`): renovación cuando aparece una temporada nueva (con o sin fecha) y «Cancelada o terminada» cuando la serie pasa a terminada. Solo de las cadenas y plataformas de los menús y de las series que alguien tiene en su lista. Llevan la marca «Auto». La administradora puede ocultarlas o editarlas (al editar, se convierten en tarjeta suya). Si ya hay una tarjeta manual de esa serie en esa sección, la automática no sale.
+- Temporada o episodio sin fecha de estreno: ya no da error. Sale como «Sin fecha» y no aparece en el calendario ni en los avisos hasta que tenga fecha.
+- Animaciones: pestañas líquidas, pantallas que entran desde su lado, carteles en cascada, ventanas que suben con rebote, tirar para actualizar en Todo y Mis Listas, onda y hundimiento al tocar, chispas al guardar una serie, marca de visto que se dibuja, avisos apilados con «Deshacer» y campana de avisos. En el APK vibra un instante. Se apagan en Mi cuenta › Animaciones.
+- Widgets nuevos «Mis listas» (una carpeta con sus carteles, lo pendiente y el próximo estreno; el botón de carpeta pasa a la siguiente) y «Seguir viendo» (una serie cada vez, con «Seguir viendo» o «Próximo episodio», progreso de la temporada y «+1 Visto»). Todos los widgets de lista estrenan diseño, con el círculo para marcar visto en «Siguiente por ver».
 
 ## Novedades de la 4.0
 
@@ -44,6 +64,8 @@ Web y APK de SerieVerse. Mismo diseño que la versión anterior, con lo añadido
 
 ## Widgets del APK
 
+- Mis listas: una carpeta con sus carteles, episodios pendientes y próximo estreno. «Editar» abre Mis Listas y «Ver calendario» el calendario.
+- Seguir viendo: una serie cada vez, con su episodio, el progreso de la temporada, «+1 Visto» y una flecha para pasar a otra.
 - Calendario: lo que se emite cada día, con flechas. Tocar la fecha vuelve a hoy.
 - Siguiente por ver: el círculo marca el episodio sin abrir la app.
 - Próximos de Mis Listas: próximos 7 días.
@@ -88,6 +110,9 @@ Si se cambia `src/lib/platforms.ts`, hay que copiarlo a la función con `npm run
 - `20261206100000_fusion_series_duplicadas.sql`: fusión de una serie creada a mano con la sincronizada.
 - `20261206120000_copias_de_seguridad.sql`: crear y recuperar copias de seguridad (`my_backup`, `restore_backup`). La copia guarda cada serie con todos sus identificadores y cada episodio por temporada y número, así se recupera aunque cambien los ids del catálogo.
 - `20261207100000_traspaso_cuentas_anteriores.sql`: traspaso de cuentas de la primera versión de Bolt (`sv_correo_registrado`, `sv_traspasar_datos`); las cuentas traspasadas no generan aviso de cuenta nueva.
+- `20261209100000_version_6.sql`: marca de programa, fecha de emisión opcional, `calendario_mes`, noticias automáticas (`noticias_auto` y sus disparadores) y el almacén `descargas` del APK.
+- `20261209110000_renovaciones_anunciadas.sql`: renovaciones anunciadas sin fecha (`sv_anotar_renovacion`, la llama la sincronización).
+- `20261210100000_widgets_6.sql`: datos de los widgets «Mis listas» y «Seguir viendo» (`widget_carpetas`, `widget_carpeta`, `widget_seguir`).
 - `20261206140000_avisos_por_correo.sql`: avisos por correo a la administradora al crear una cuenta o llegar una sugerencia. Llama a la función `avisos` con la dirección y la clave guardadas en el almacén de secretos (vault) de Supabase.
 
 Los widgets y el calendario del móvil usan una clave privada por usuaria (`user_widget_keys`), nunca la contraseña.

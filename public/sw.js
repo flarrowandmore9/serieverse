@@ -1,4 +1,4 @@
-const CACHE_NAME = 'serieverse-shell-v11';
+const CACHE_NAME = 'serieverse-shell-v13';
 const SHELL_URLS = ['/', '/index.html', '/manifest.webmanifest', '/icon.png', '/icon-180.png', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {

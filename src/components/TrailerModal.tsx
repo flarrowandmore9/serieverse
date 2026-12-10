@@ -64,12 +64,12 @@ export default function TrailerModal({ show, onClose }: TrailerModalProps) {
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/80 p-3 backdrop-blur-sm sm:p-6"
+      className="sv-velo fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/80 p-3 backdrop-blur-sm sm:p-6"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div role="dialog" aria-modal="true" aria-label={`Tráiler de ${show.title}`} className="w-full max-w-4xl overflow-hidden rounded-3xl bg-white shadow-2xl dark:bg-slate-900">
+      <div role="dialog" aria-modal="true" aria-label={`Tráiler de ${show.title}`} className="sv-hoja w-full max-w-4xl overflow-hidden rounded-3xl bg-white shadow-2xl dark:bg-slate-900">
         <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-3 dark:border-slate-800">
           <p className="min-w-0 truncate text-sm font-bold text-slate-900 dark:text-white">
             {show.title} · {trailer ? (trailer.lang === 'es' ? 'Tráiler oficial en español' : 'Tráiler oficial') : 'Tráiler'}

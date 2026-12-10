@@ -1,4 +1,4 @@
-import { Loader2, AlertTriangle } from 'lucide-react';
+import { Loader2, AlertTriangle, Clapperboard } from 'lucide-react';
 
 export function LoadingState({ label = 'Cargando...' }: { label?: string }) {
   return (
@@ -28,5 +28,10 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
 }
 
 export function EmptyState({ message }: { message: string }) {
-  return <p className="rounded-2xl border border-dashed border-slate-300 bg-white py-14 text-center text-sm text-slate-500 dark:border-slate-700 dark:bg-slate-900">{message}</p>;
+  return (
+    <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-12 text-center text-sm text-slate-500 dark:border-slate-700 dark:bg-slate-900">
+      <Clapperboard className="sv-flota h-8 w-8 text-pastel-accent/70" strokeWidth={1.8} aria-hidden="true" />
+      <p>{message}</p>
+    </div>
+  );
 }

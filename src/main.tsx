@@ -4,8 +4,10 @@ import App from './App.tsx';
 import { AuthProvider } from '@/context/AuthContext';
 import { registerServiceWorker } from '@/lib/pwa';
 import './index.css';
+import { iniciarAnimaciones } from '@/lib/animaciones';
 
 registerServiceWorker();
+iniciarAnimaciones();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -22,7 +24,8 @@ requestAnimationFrame(() =>
     const a = document.getElementById('arranque');
     if (!a) return;
     const inicio = (window as unknown as { __arranqueInicio?: number }).__arranqueInicio ?? Date.now();
-    const reducido = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const reducido =
+      matchMedia('(prefers-reduced-motion: reduce)').matches || !document.documentElement.classList.contains('anim');
     setTimeout(() => {
       a.classList.add('fuera');
       setTimeout(() => a.remove(), 400);

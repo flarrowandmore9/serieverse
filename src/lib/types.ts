@@ -31,6 +31,8 @@ export type Show = ShowListItem & {
   trailer_key?: string | null;
   trailer_lang?: string | null;
   admin_locked?: string[] | null;
+  /** scripted, animation, documentary, programa (concursos, realities…) o movie. */
+  tv_type?: string | null;
 };
 
 export type ShowProgress = {
@@ -64,7 +66,7 @@ export type Episode = {
   season: number;
   number: number;
   name: string | null;
-  airdate: string;
+  airdate: string | null;
   runtime: number | null;
   episode_type?: string | null;
   role_override?: EpisodeRole | null;

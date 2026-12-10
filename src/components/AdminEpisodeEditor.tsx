@@ -321,8 +321,7 @@ export default function AdminEpisodeEditor({
       });
       setEditingId(null);
       onChanged();
-    } catch (err) {
-      console.error('Error al guardar episodio:', err);
+    } catch {
       setError('No se pudo guardar el episodio.');
     } finally {
       setSaving(false);
@@ -378,10 +377,9 @@ export default function AdminEpisodeEditor({
       setShowAddModal(false);
       setOpenSeason(seasonNum);
       onChanged();
-    } catch (err: any) {
-  console.error('Error al añadir episodio:', err);
-  setError(err?.message ? `No se pudo añadir el episodio: ${err.message}` : 'No se pudo añadir el episodio.');
-} finally {
+    } catch {
+      setError('No se pudo añadir el episodio.');
+    } finally {
       setSaving(false);
     }
   };
@@ -399,9 +397,9 @@ export default function AdminEpisodeEditor({
           role="dialog"
           aria-modal="true"
           aria-label="Añadir episodio"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+          className="sv-velo fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
         >
-          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+          <div className="sv-hoja w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
             <div className="mb-4 flex items-center justify-between gap-2">
               <h4 className="text-base font-black text-slate-900 dark:text-white">
                 Añadir episodio · {show.title}

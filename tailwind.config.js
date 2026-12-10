@@ -26,6 +26,13 @@ export default {
           textSecondaryDark: '#9ba3af',
         },
       },
+      // «scale» va aparte de «transform»: es lo que usa el hundimiento al pulsar (index.css).
+      transitionProperty: {
+        DEFAULT:
+          'color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter, scale',
+        colors: 'color, background-color, border-color, text-decoration-color, fill, stroke, scale',
+        transform: 'transform, scale',
+      },
       fontFamily: {
         sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
       },

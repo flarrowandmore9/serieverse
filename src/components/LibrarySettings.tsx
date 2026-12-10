@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { CalendarPlus, Check, Copy } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Bell, BellOff, CalendarPlus, Check, Copy } from 'lucide-react';
+import { relanzar, vibrar } from '@/lib/animaciones';
 import { useAuth } from '@/context/AuthContext';
 import { FUNCTIONS_URL, supabase } from '@/lib/supabase';
 import { fetchWidgetKey } from '@/lib/watched';
@@ -15,7 +16,7 @@ function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) =
       onClick={() => onChange(!on)}
       className={`relative h-6 w-11 shrink-0 rounded-full transition ${on ? 'bg-pastel-accent' : 'bg-slate-300 dark:bg-slate-700'}`}
     >
-      <span className={`absolute top-1 h-4 w-4 rounded-full bg-white shadow transition-all ${on ? 'left-6' : 'left-1'}`} />
+      <span className={`sv-bola absolute top-1 h-4 w-4 rounded-full bg-white shadow ${on ? 'left-6' : 'left-1'}`} />
     </button>
   );
 }
@@ -35,8 +36,12 @@ export default function LibrarySettings() {
 
   useEffect(() => setNotify(profile?.notify !== false), [profile?.notify]);
 
+  const campana = useRef<HTMLSpanElement>(null);
   const changeNotify = async (value: boolean) => {
     setNotify(value);
+    vibrar();
+    // Al activar los avisos, la campana suena.
+    if (value) window.requestAnimationFrame(() => relanzar(campana.current, 'sv-suena'));
     if (!profile) return;
     const { error } = await supabase.from('profiles').update({ notify: value }).eq('id', profile.id);
     if (error) setNotify(!value);
@@ -63,13 +68,18 @@ export default function LibrarySettings() {
   return (
     <div className="divide-y divide-slate-200 rounded-2xl border border-slate-200 bg-white px-5 dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
       <div className="flex items-center justify-between gap-4 py-4">
-        <div>
+        <div className="flex items-start gap-3">
+          <span ref={campana} className={`mt-0.5 inline-flex ${notify ? 'text-pastel-accent' : 'text-slate-400'}`}>
+            {notify ? <Bell className="h-5 w-5" /> : <BellOff className="h-5 w-5" />}
+          </span>
+          <div>
           <p className="text-sm font-bold text-slate-900 dark:text-white">Avisos de episodios nuevos</p>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             {native
               ? 'Notificación el día que se emite un episodio de tus series.'
               : 'Llegan como notificación en la app de Android.'}
           </p>
+          </div>
         </div>
         <Toggle on={notify} onChange={changeNotify} label="Avisos de episodios nuevos" />
       </div>

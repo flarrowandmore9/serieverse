@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Loader2, Pencil, Search, Trash2, X } from 'lucide-react';
 import { EmptyState, ErrorState, LoadingState } from '@/components/PageStates';
 import { useAsyncData } from '@/hooks/useAsyncData';
@@ -19,11 +19,20 @@ const inputClass =
   'w-full rounded-xl border border-slate-200 bg-pastel-cream px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-pastel-accent focus:outline-none focus:ring-2 focus:ring-pastel-accent/30 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100';
 
 export default function AdminShows({ onOpenShow }: AdminShowsProps) {
-  const shows = useAsyncData(() => fetchCatalog({ search: '', genre: '', sort: 'recent' }, 1000), []);
+  const [catalogSearch, setCatalogSearch] = useState('');
+  // Con texto, se busca en todo el catálogo (también los programas, para poder desmarcarlos).
+  const [buscado, setBuscado] = useState('');
+  useEffect(() => {
+    const t = window.setTimeout(() => setBuscado(catalogSearch.trim()), 300);
+    return () => window.clearTimeout(t);
+  }, [catalogSearch]);
+  const shows = useAsyncData(
+    () => fetchCatalog({ search: buscado, genre: '', sort: 'recent' }, buscado ? 100 : 1000, 0, true),
+    [buscado],
+  );
   const [tvmazeId, setTvmazeId] = useState('');
   const [tmdbId, setTmdbId] = useState('');
   const [title, setTitle] = useState('');
-  const [catalogSearch, setCatalogSearch] = useState('');
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ type: 'ok' | 'error'; text: string } | null>(null);
 
@@ -233,7 +242,12 @@ export default function AdminShows({ onOpenShow }: AdminShowsProps) {
                   {show.poster_url && <img src={posterSrc(show.poster_url, 'xs') ?? undefined} alt="" className="h-full w-full object-cover" />}
                 </button>
                 <button type="button" onClick={() => onOpenShow(show.id)} className="min-w-0 flex-1 text-left">
-                  <p className="truncate text-sm font-black text-slate-900 hover:text-pastel-accent dark:text-white">{show.title}</p>
+                  <p className="truncate text-sm font-black text-slate-900 hover:text-pastel-accent dark:text-white">
+                    {show.title}
+                    {(show as { tv_type?: string | null }).tv_type === 'programa' && (
+                      <span className="ml-2 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-500 dark:bg-slate-800">Programa · oculto</span>
+                    )}
+                  </p>
                   <p className="mt-1 truncate text-xs text-slate-500">{show.genres ?? 'Sin género'} · {show.network_name ?? 'Cadena por confirmar'}</p>
                   <p className="mt-1 text-[11px] text-slate-400">Editar serie y temporadas desde la ficha</p>
                 </button>

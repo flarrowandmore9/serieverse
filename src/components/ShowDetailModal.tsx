@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, Eye, Info, Layers, Pencil, Play, Plus, Star, Tv } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Check, Eye, Info, Layers, Pencil, Play, Plus, Star } from 'lucide-react';
 import TrailerModal from '@/components/TrailerModal';
 import ActorModal from '@/components/ActorModal';
 import { fetchWatchedIds, onWatchedChange, setWatched } from '@/lib/watched';
-import { posterSrc } from '@/lib/images';
 import { genresEs, toIsoDate } from '@/lib/format';
 import Modal from '@/components/Modal';
+import Cartel from '@/components/Cartel';
+import { useMarcaDeslizante } from '@/hooks/useMarcaDeslizante';
 import ListToggle from '@/components/ListToggle';
 import AdminEpisodeEditor from '@/components/AdminEpisodeEditor';
 import ShowSeasons from '@/components/ShowSeasons';
@@ -36,6 +37,14 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin, onOpe
   const { isAdmin } = useAuth();
   const [editing, setEditing] = useState(false);
   const [activeTab, setActiveTab] = useState<'info' | 'seasons'>('info');
+  // Al cambiar de pestaña, el subrayado se desliza y el contenido entra desde su lado.
+  const [tabMovida, setTabMovida] = useState(false);
+  const pestanas = useRef<HTMLDivElement>(null);
+  const subrayado = useRef<HTMLSpanElement>(null);
+  const cambiarTab = (t: 'info' | 'seasons') => {
+    setTabMovida(true);
+    setActiveTab(t);
+  };
   const [openAddEpisodeSignal, setOpenAddEpisodeSignal] = useState(0);
   const [trailerOpen, setTrailerOpen] = useState(false);
   const [actor, setActor] = useState<{ name: string; image: string } | null>(null);
@@ -50,6 +59,7 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin, onOpe
   }, [showId]);
 
   const show = detail.data?.show ?? null;
+  useMarcaDeslizante(pestanas, subrayado, '[aria-selected="true"]', `${activeTab}|${Boolean(detail.data)}|${editing}`);
 
   const loadWatched = useCallback(() => {
     fetchWatchedIds(showId)
@@ -111,23 +121,19 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin, onOpe
       )}
 
       {show && !editing && (
-        <div className="space-y-6">
+        <div className="sv-cascada space-y-6">
           <div className="flex flex-col gap-5 sm:flex-row">
             <div className="mx-auto w-40 shrink-0 overflow-hidden rounded-2xl bg-slate-100 shadow-lg ring-1 ring-slate-200 sm:mx-0 sm:w-48 dark:ring-slate-700">
-              {show.poster_url ? (
-                <img src={posterSrc(show.poster_url, 'lg') ?? undefined} alt={show.title} className="aspect-[2/3] w-full object-cover" />
-              ) : (
-                <div className="flex aspect-[2/3] items-center justify-center text-slate-400">
-                  <Tv className="h-10 w-10" />
-                </div>
-              )}
+              <div className="aspect-[2/3] w-full">
+                <Cartel url={show.poster_url} tam="lg" prioridad alt={show.title} icono="h-10 w-10" />
+              </div>
             </div>
 
             <div className="flex-1 space-y-4">
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center gap-3">
                   <h2 className="text-2xl font-black tracking-tight text-slate-900 dark:text-white sm:text-3xl">{show.title}</h2>
-                  <span className={`rounded-lg px-2.5 py-1 text-xs font-bold ${status.className}`}>{status.label}</span>
+                  <span className={`sv-pop rounded-lg px-2.5 py-1 text-xs font-bold ${status.className}`} style={{ animationDelay: '.25s', animationFillMode: 'backwards' }}>{status.label}</span>
                   {(show as any).is_miniseries && (
                     <span className="rounded-lg bg-pastel-gold px-2.5 py-1 text-xs font-bold text-amber-800">Miniserie</span>
                   )}
@@ -217,13 +223,14 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin, onOpe
           </div>
 
           <div className="border-b border-slate-200 dark:border-slate-800">
-            <div role="tablist" aria-label="Contenido de la serie" className="flex items-center gap-6">
+            <div ref={pestanas} role="tablist" aria-label="Contenido de la serie" className="relative flex items-center gap-6">
+              <span ref={subrayado} aria-hidden="true" className="sv-marca -bottom-px h-0.5 rounded-full bg-pastel-accent" />
               <button
                 type="button"
                 role="tab"
                 aria-selected={activeTab === 'info'}
-                onClick={() => setActiveTab('info')}
-                className={`flex items-center gap-1.5 border-b-2 px-0.5 pb-3 text-sm font-bold transition ${activeTab === 'info' ? 'border-pastel-accent text-pastel-accent' : 'border-transparent text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'}`}
+                onClick={() => cambiarTab('info')}
+                className={`flex items-center gap-1.5 px-0.5 pb-3 text-sm font-bold transition-colors duration-300 ${activeTab === 'info' ? 'text-pastel-accent' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'}`}
               >
                 <Info className="h-4 w-4" />
                 Información
@@ -232,8 +239,8 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin, onOpe
                 type="button"
                 role="tab"
                 aria-selected={activeTab === 'seasons'}
-                onClick={() => setActiveTab('seasons')}
-                className={`flex items-center gap-1.5 border-b-2 px-0.5 pb-3 text-sm font-bold transition ${activeTab === 'seasons' ? 'border-pastel-accent text-pastel-accent' : 'border-transparent text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'}`}
+                onClick={() => cambiarTab('seasons')}
+                className={`flex items-center gap-1.5 px-0.5 pb-3 text-sm font-bold transition-colors duration-300 ${activeTab === 'seasons' ? 'text-pastel-accent' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'}`}
               >
                 <Layers className="h-4 w-4" />
                 Temporadas ({detail.data?.episodes.length ? new Set(detail.data.episodes.map((episode) => episode.season)).size : 0})
@@ -241,8 +248,9 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin, onOpe
             </div>
           </div>
 
+          <div>
           {activeTab === 'info' ? (
-            <section className="space-y-5">
+            <section key="info" className={`space-y-5 ${tabMovida ? 'v-izq' : ''}`}>
               <h3 className="sr-only">Información</h3>
               <div className="space-y-2">
                 <h4 className="text-sm font-semibold text-slate-900 dark:text-white">Sinopsis</h4>
@@ -273,7 +281,7 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin, onOpe
               )}
             </section>
           ) : (
-            <section className="space-y-4">
+            <section key="seasons" className="v-der space-y-4">
               <h3 className="sr-only">Temporadas</h3>
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-sm text-slate-500 dark:text-slate-400">
@@ -322,6 +330,7 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin, onOpe
               )}
             </section>
           )}
+          </div>
         </div>
       )}
       {trailerOpen && show && <TrailerModal show={show} onClose={() => setTrailerOpen(false)} />}

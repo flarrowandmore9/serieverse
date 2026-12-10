@@ -1,10 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { ChevronDown, Search } from 'lucide-react';
 import ShowCard from '@/components/ShowCard';
-import { EmptyState, ErrorState, LoadingState } from '@/components/PageStates';
+import { EmptyState, ErrorState } from '@/components/PageStates';
 import { fetchCatalog, type CatalogSort } from '@/lib/catalog';
 import { usePagedList } from '@/hooks/usePagedList';
+import TirarParaActualizar from '@/components/TirarParaActualizar';
 import LoadMoreSentinel from '@/components/LoadMoreSentinel';
+import { useMarcaDeslizante } from '@/hooks/useMarcaDeslizante';
+import { useFranja } from '@/lib/franja';
+import { vibrar } from '@/lib/animaciones';
 
 type CatalogViewProps = {
   onOpenShow: (showId: number) => void;
@@ -64,14 +68,24 @@ export default function CatalogView({ onOpenShow, onRequireLogin }: CatalogViewP
     (offset, limit) => fetchCatalog({ search: debouncedSearch, genre, sort }, limit, offset),
     [debouncedSearch, genre, sort],
     PAGE_SIZE,
+    // Sin búsqueda, la primera página se guarda para abrir al instante la próxima vez.
+    debouncedSearch.trim() ? null : `catalogo_${sort}_${genre}`,
   );
 
   const shows = catalog.items;
-  const changeSort = (next: CatalogSort) => setSort(next);
+  useFranja(catalog.loading && shows.length > 0);
+  const orden = useRef<HTMLDivElement>(null);
+  const ordenMarca = useRef<HTMLSpanElement>(null);
+  useMarcaDeslizante(orden, ordenMarca, '[aria-pressed="true"]', sort, { vertical: true });
+  const changeSort = (next: CatalogSort) => {
+    if (next !== sort) vibrar();
+    setSort(next);
+  };
   const changeGenre = (next: string) => setGenre(next);
 
   return (
     <section className="space-y-6">
+      <TirarParaActualizar onActualizar={catalog.reload} ocupado={catalog.loading} />
       <div className="space-y-6 rounded-3xl border border-slate-200 bg-gradient-to-r from-pastel-rose/60 via-pastel-lavender/60 to-pastel-sage/60 p-6 shadow-sm dark:border-slate-800 dark:from-pastel-roseDark/40 dark:via-pastel-lavenderDark/40 dark:to-pastel-sageDark/40 sm:p-8">
         <div className="w-full space-y-2">
           <span className="inline-block px-3 py-1 text-[11px] font-bold rounded-full bg-white/80 dark:bg-slate-900/80 text-pastel-accent dark:text-pastel-rose shadow-xs">
@@ -99,16 +113,17 @@ export default function CatalogView({ onOpenShow, onRequireLogin }: CatalogViewP
       </div>
 
       <div className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-4 dark:border-slate-800 md:flex-row md:items-center">
-        <div className="flex flex-wrap gap-2">
+        <div ref={orden} className="relative flex flex-wrap gap-2">
+          <span ref={ordenMarca} aria-hidden="true" className="sv-marca rounded-full bg-pastel-rose shadow-sm dark:bg-pastel-roseDark" />
           {SORT_OPTIONS.map((option) => (
             <button
               key={option.value}
               type="button"
               onClick={() => changeSort(option.value)}
               aria-pressed={sort === option.value}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+              className={`relative z-[1] rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-300 ${
                 sort === option.value
-                  ? 'bg-pastel-rose text-pastel-accentHover shadow-sm dark:bg-pastel-roseDark dark:text-pastel-rose'
+                  ? 'text-pastel-accentHover dark:text-pastel-rose'
                   : 'bg-white text-slate-700 hover:bg-pastel-rose/40 dark:bg-slate-800 dark:text-slate-300'
               }`}
             >
@@ -135,13 +150,25 @@ export default function CatalogView({ onOpenShow, onRequireLogin }: CatalogViewP
         </label>
       </div>
 
-      {catalog.loading && shows.length === 0 && <LoadingState label="Buscando series en el catálogo oficial..." />}
+      {catalog.loading && shows.length === 0 && (
+        <div aria-label="Cargando series" className="grid grid-cols-2 gap-4 sm:grid-cols-3 sm:gap-6 md:grid-cols-4 lg:grid-cols-5">
+          {Array.from({ length: 10 }, (_, i) => (
+            <div key={i} style={{ '--i': i } as CSSProperties} className="sv-entra overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+              <div className="sv-esqueleto aspect-[2/3]" />
+              <div className="space-y-2 p-3">
+                <div className="sv-esqueleto h-2.5 w-3/4 rounded-full" />
+                <div className="sv-esqueleto h-2 w-1/2 rounded-full" />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
       {catalog.error && <ErrorState message={catalog.error} onRetry={catalog.reload} />}
       {!catalog.loading && !catalog.error && shows.length === 0 && <EmptyState message="No hay series que coincidan con tu búsqueda." />}
       {shows.length > 0 && (
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 sm:gap-6 md:grid-cols-4 lg:grid-cols-5">
-          {shows.map((show) => (
-            <ShowCard key={show.id} show={show} onOpen={onOpenShow} onRequireLogin={onRequireLogin} />
+          {shows.map((show, i) => (
+            <ShowCard key={show.id} orden={i} show={show} onOpen={onOpenShow} onRequireLogin={onRequireLogin} />
           ))}
         </div>
       )}

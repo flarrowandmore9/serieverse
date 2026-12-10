@@ -1,14 +1,17 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from 'react';
 import { Calendar, CheckCircle2, Clock, Edit3, Loader2, Plus, RefreshCw, Search, Settings, Sparkles, Trash2, Tv, X, XCircle } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { fetchCatalog } from '@/lib/catalog';
 import { supabase } from '@/lib/supabase';
 import type { ShowListItem } from '@/lib/types';
 import { TODAS } from '@/lib/canales';
+import Segmentos from '@/components/Segmentos';
 import { normalizePlatformOrNetwork } from '@/lib/platforms';
 
 type EditorialCard = {
   id: string;
+  /** Noticia creada sola por la sincronización (renovación o final detectados). */
+  auto?: boolean;
   showId?: number | null;
   title: string;
   season: string;
@@ -23,6 +26,46 @@ type NewsViewProps = {
 };
 
 const EDITORIAL_CARDS_KEY = 'serieverse_exact_editorial_cards_v11';
+
+type PestanaNoticias = 'all' | 'renewed' | 'canceled' | 'estrenos' | 'nuevas';
+const PESTANAS_NOTICIAS: { value: PestanaNoticias; label: string }[] = [
+  { value: 'all', label: 'Todas' },
+  { value: 'renewed', label: 'Renovadas' },
+  { value: 'canceled', label: 'Canceladas o Terminada' },
+  { value: 'estrenos', label: 'Estrenos del año' },
+  { value: 'nuevas', label: 'Series Nuevas' },
+];
+// Noticias automáticas: las de los últimos 90 días.
+const DIAS_AUTO = 90;
+
+function sinAcentos(t: string): string {
+  return t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+}
+
+async function fetchNoticiasAuto(): Promise<EditorialCard[]> {
+  const desde = new Date(Date.now() - DIAS_AUTO * 864e5).toISOString().slice(0, 10);
+  const { data, error } = await supabase
+    .from('noticias_auto')
+    .select('id, tipo, temporada, fecha, show:shows(id, title, poster_url, network_name)')
+    .eq('oculta', false)
+    .gte('fecha', desde)
+    .order('fecha', { ascending: false })
+    .limit(300);
+  if (error || !data) return [];
+  return (data as unknown as { id: number; tipo: 'renewed' | 'canceled'; temporada: number | null; fecha: string; show: { id: number; title: string; poster_url: string | null; network_name: string | null } | null }[])
+    .filter((n) => n.show)
+    .map((n) => ({
+      id: `auto-${n.id}`,
+      auto: true,
+      showId: n.show!.id,
+      title: n.show!.title,
+      season: n.temporada ? (n.tipo === 'renewed' ? `Temporada ${n.temporada}` : `${n.temporada} temporada${n.temporada === 1 ? '' : 's'}`) : '',
+      category: n.tipo,
+      network: n.show!.network_name ?? '',
+      date: n.fecha,
+      posterUrl: n.show!.poster_url ?? undefined,
+    }));
+}
 const BLOGGER_FEED_KEY = 'serieverse_blogger_feed_url';
 
 const CATEGORY_META = {
@@ -51,10 +94,11 @@ const CATEGORY_META = {
 export default function NewsView({ onOpenShow }: NewsViewProps) {
   const { isAdmin } = useAuth();
   const [cards, setCards] = useState<EditorialCard[]>([]);
+  const [autoCards, setAutoCards] = useState<EditorialCard[]>([]);
   const [catalog, setCatalog] = useState<ShowListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
-  const [activeTab, setActiveTab] = useState<'all' | 'renewed' | 'canceled' | 'estrenos' | 'nuevas'>('all');
+  const [activeTab, setActiveTab] = useState<PestanaNoticias>('all');
   const [selectedNetwork, setSelectedNetwork] = useState<string>('all');
 
   const [showConfig, setShowConfig] = useState(false);
@@ -82,13 +126,15 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
     let isMounted = true;
     async function init() {
       try {
-        const [cardsData, showsData, savedUrl] = await Promise.all([
+        const [cardsData, showsData, savedUrl, autoData] = await Promise.all([
           fetchCards(),
           fetchCatalog({ search: '', genre: '', sort: 'all' }, 10000).catch(() => []),
           fetchBloggerConfig(),
+          fetchNoticiasAuto().catch(() => []),
         ]);
         if (isMounted) {
           setCards(cardsData);
+          setAutoCards(autoData);
           setCatalog(showsData || []);
           if (savedUrl) setBloggerUrl(savedUrl);
         }
@@ -297,7 +343,22 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
         }
       }
 
-      if (editingId) {
+      if (editingId?.startsWith('auto-')) {
+        // Editar una automática la convierte en tarjeta de la administradora y oculta la automática.
+        const newCard: EditorialCard = {
+          id: crypto.randomUUID(),
+          showId: resolvedShowId,
+          title: title.trim(),
+          season: season.trim(),
+          category,
+          network: network.trim(),
+          date,
+          posterUrl: finalPoster || undefined,
+        };
+        await saveCards([newCard, ...cards]);
+        await supabase.from('noticias_auto').update({ oculta: true }).eq('id', Number(editingId.slice(5)));
+        setAutoCards((prev) => prev.filter((c) => c.id !== editingId));
+      } else if (editingId) {
         const updated = cards.map((c) =>
           c.id === editingId
             ? {
@@ -334,6 +395,12 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
   };
 
   const handleDelete = async (id: string) => {
+    if (id.startsWith('auto-')) {
+      if (!window.confirm('¿Quitar esta noticia automática? No volverá a salir.')) return;
+      const { error } = await supabase.from('noticias_auto').update({ oculta: true }).eq('id', Number(id.slice(5)));
+      if (!error) setAutoCards((prev) => prev.filter((c) => c.id !== id));
+      return;
+    }
     if (!window.confirm('¿Eliminar esta serie de la guía?')) return;
     const updated = cards.filter((c) => c.id !== id);
     await saveCards(updated);
@@ -354,8 +421,18 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
   }, [cards]);
 
+  // Las automáticas se añaden salvo que la autora ya tenga una noticia de esa serie en esa sección.
+  const todas = useMemo(() => {
+    const manuales = new Set(cards.map((c) => `${c.category}|${c.showId ?? sinAcentos(c.title)}`));
+    const manualesTitulo = new Set(cards.map((c) => `${c.category}|${sinAcentos(c.title)}`));
+    const extra = autoCards.filter(
+      (a) => !manuales.has(`${a.category}|${a.showId}`) && !manualesTitulo.has(`${a.category}|${sinAcentos(a.title)}`),
+    );
+    return [...cards, ...extra];
+  }, [cards, autoCards]);
+
   const filteredCards = useMemo(() => {
-    return cards
+    return todas
       .filter((c) => {
         const matchesTab = activeTab === 'all' || c.category === activeTab;
         const elegida = TODAS.find((t) => t.label === selectedNetwork);
@@ -369,7 +446,7 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
         return matchesTab && matchesNetwork;
       })
       .sort((a, b) => a.title.localeCompare(b.title, 'es', { sensitivity: 'base' }));
-  }, [cards, activeTab, selectedNetwork]);
+  }, [todas, activeTab, selectedNetwork]);
 
   return (
     <div className="mx-auto max-w-6xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
@@ -599,27 +676,18 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
 
       {/* Menú de Filtros */}
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap gap-2">
-          {[
-            { id: 'all', label: 'Todas' },
-            { id: 'renewed', label: 'Renovadas' },
-            { id: 'canceled', label: 'Canceladas o Terminada' },
-            { id: 'estrenos', label: 'Estrenos del año' },
-            { id: 'nuevas', label: 'Series Nuevas' },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id as typeof activeTab)}
-              className={`rounded-2xl px-4 py-2 text-xs font-extrabold transition shadow-sm ${
-                activeTab === tab.id
-                  ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
-                  : 'bg-white text-slate-600 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+        <div className="max-w-full overflow-x-auto">
+          <Segmentos
+            etiqueta="Tipo de noticia"
+            opciones={PESTANAS_NOTICIAS}
+            valor={activeTab}
+            onCambio={setActiveTab}
+            className="inline-flex rounded-2xl border border-slate-200 bg-white p-1 text-xs font-extrabold shadow-sm dark:border-slate-800 dark:bg-slate-900"
+            gota="rounded-xl bg-slate-900 dark:bg-white"
+            boton="whitespace-nowrap rounded-xl px-4 py-2"
+            activo="text-white dark:text-slate-900"
+            inactivo="text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
+          />
         </div>
 
         <select
@@ -647,14 +715,15 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
         </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {filteredCards.map((card) => {
+          {filteredCards.map((card, i) => {
             const meta = CATEGORY_META[card.category];
             const Icon = meta.icon;
 
             return (
               <article
                 key={card.id}
-                className="group relative flex items-center overflow-hidden rounded-3xl border border-slate-200/80 bg-white p-3 shadow-sm transition hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
+                style={{ '--i': i } as CSSProperties}
+                className="sv-entra group relative flex items-center overflow-hidden rounded-3xl border border-slate-200/80 bg-white p-3 shadow-sm transition hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
               >
                 {/* Carátula Oficial (Clicable para abrir ficha de la serie) */}
                 <div 
@@ -678,6 +747,11 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
                       <Icon className="h-3 w-3" />
                       {meta.label}
                     </span>
+                    {card.auto && (
+                      <span title="Detectada automáticamente al actualizar el catálogo" className="ml-1.5 inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                        Auto
+                      </span>
+                    )}
 
                     <h3 
                       onClick={() => card.showId && onOpenShow(card.showId)}
@@ -708,14 +782,14 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
                 {/* Botones de Administradora (Editar / Borrar) */}
                 {isAdmin && (
                   <div className="absolute right-3 top-3 flex items-center gap-1 opacity-0 transition group-hover:opacity-100">
-                    <button
+                    {<button
                       type="button"
                       onClick={() => handleOpenEdit(card)}
                       title="Editar serie"
                       className="rounded-lg bg-white/90 p-1.5 text-slate-600 shadow-sm transition hover:text-pastel-accent dark:bg-slate-800 dark:text-slate-200"
                     >
                       <Edit3 className="h-3.5 w-3.5" />
-                    </button>
+                    </button>}
                     <button
                       type="button"
                       onClick={() => handleDelete(card.id)}

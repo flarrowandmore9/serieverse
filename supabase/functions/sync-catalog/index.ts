@@ -186,6 +186,19 @@ function providers(tmdbData: any, region: "US" | "ES"): string[] {
   return [...out];
 }
 
+// Programas de televisión (concursos, realities, magacines, noticias...): se guardan con tipo «programa»
+// y la app no los muestra. Los documentales se quedan.
+const GENEROS_PROGRAMA = /(^|,\s*)(Reality|Entrevistas|Noticias)(\s*,|$)/i;
+function esPrograma(tv: any | null, tm: any | null, generos: string | null): boolean {
+  // TVMaze: reality, concurso, talk show, magacín, noticias, deportes, gala o tertulia.
+  const tvType = String(tv?.type ?? "").toLowerCase();
+  if (["reality", "game show", "talk show", "variety", "news", "sports", "award show", "panel show"].includes(tvType)) return true;
+  // TMDB: reality, talk show o noticias.
+  const tmType = String(tm?.type ?? "").toLowerCase();
+  if (["reality", "talk show", "news"].includes(tmType)) return true;
+  return GENEROS_PROGRAMA.test(generos ?? "");
+}
+
 function isMovieLike(tv: any | null, tm: any | null): boolean {
   if (tm && tm.title && !tm.name) return true;
   if (tm && typeof tm.number_of_seasons === "number" && tm.number_of_seasons < 1 && !tv) return true;
@@ -262,7 +275,7 @@ async function syncShow(db: Db, row: ShowRow): Promise<string> {
     return "sin datos externos";
   }
 
-  if (isMovieLike(tv, tm)) {
+  if (isMovieLike(tv, tm) && !locked.has("tv_type")) {
     await db.from("shows").update({ tv_type: "movie", tv_synced_at: new Date().toISOString() }).eq("id", row.id);
     return "no es serie";
   }
@@ -345,6 +358,7 @@ async function syncShow(db: Db, row: ShowRow): Promise<string> {
     tvdb_id: tv?.externals?.thetvdb ?? tm?.external_ids?.tvdb_id ?? row.tvdb_id,
     tv_synced_at: new Date().toISOString(),
   };
+  if (esPrograma(tv, tm, patch.genres as string | null)) patch.tv_type = "programa";
   if (tv?.id) patch.tvmaze_id = tv.id;
   if (tmdbId) patch.tmdb_id = tmdbId;
   if (!row.tvmaze_id && !tv && tm?.name) patch.title = tm.name;
@@ -354,7 +368,7 @@ async function syncShow(db: Db, row: ShowRow): Promise<string> {
     title: ["title"], synopsis_es: ["synopsis_es", "synopsis_source"], poster_url: ["poster_url"],
     us_platforms: ["us_platforms"], es_platforms: ["es_platforms"], tv_status: ["tv_status"],
     genres: ["genres"], network_name: ["network_name"], runtime: ["runtime"], characters: ["characters"],
-    rating: ["rating"], premiered: ["premiered"],
+    rating: ["rating"], premiered: ["premiered"], tv_type: ["tv_type"],
   };
   for (const [field, cols] of Object.entries(lockMap)) if (locked.has(field)) for (const c of cols) delete patch[c];
   if (!patch.synopsis_es && row.synopsis_es) delete patch.synopsis_es;
@@ -492,6 +506,19 @@ async function syncShow(db: Db, row: ShowRow): Promise<string> {
   for (let i = 0; i < upserts.length; i += 500) {
     const { error: epErr } = await db.from("episodes").upsert(upserts.slice(i, i + 500), { onConflict: "tvmaze_episode_id" });
     if (epErr) throw new Error(`${row.title} episodios: ${epErr.message}`);
+  }
+
+  // Renovación anunciada sin fechas: TMDB o TVMaze ya tienen la temporada nueva aunque no haya episodios
+  // con fecha. La base de datos comprueba que sea nueva y que la serie se siga (noticias automáticas).
+  const temporadaGuardada = Math.max(0, ...(existing ?? []).map((e: any) => Number(e.season) || 0));
+  const temporadaAnunciada = Math.max(
+    0,
+    ...((tm?.seasons ?? []) as any[]).map((s) => Number(s.season_number) || 0),
+    ...episodesTv.map((e: any) => Number(e.season) || 0),
+  );
+  if (temporadaGuardada >= 1 && temporadaAnunciada > temporadaGuardada) {
+    const { error: renErr } = await db.rpc("sv_anotar_renovacion", { p_show: row.id, p_temporada: temporadaAnunciada });
+    if (renErr) console.warn(`${row.title} renovación: ${renErr.message}`);
   }
 
   // Series sin TVMaze: quitar episodios antiguos guardados con otro identificador.

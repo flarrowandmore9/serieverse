@@ -1,17 +1,20 @@
-import { useState, useEffect } from 'react';
-import { Star, Tv } from 'lucide-react';
+import { useState, useEffect, type CSSProperties } from 'react';
+import { Star } from 'lucide-react';
 import ListToggle from '@/components/ListToggle';
 import { extractShowExtras, genresEs } from '@/lib/format';
-import { posterSrc } from '@/lib/images';
+import Cartel from '@/components/Cartel';
 import type { ShowListItem } from '@/lib/types';
 
 type ShowCardProps = {
   show: ShowListItem;
   onOpen: (showId: number) => void;
   onRequireLogin: () => void;
+  /** Posición en la rejilla: las fichas entran en cascada. */
+  orden?: number;
 };
 
-const CAPSULE = 'rounded-lg bg-slate-900/60 px-2.5 py-1 text-[11px] font-bold text-white shadow-sm backdrop-blur-md';
+// Sin desenfoque: con decenas de fichas a la vez, el desenfoque es lo que más frena el móvil.
+const CAPSULE = 'rounded-lg bg-slate-900/75 px-2.5 py-1 text-[11px] font-bold text-white shadow-sm';
 
 const showTypeLabels: Record<string, string> = {
   SpinOff: 'Spin-off',
@@ -22,7 +25,7 @@ const showTypeLabels: Record<string, string> = {
   Miniseries: 'Miniserie',
 };
 
-export default function ShowCard({ show, onOpen, onRequireLogin }: ShowCardProps) {
+export default function ShowCard({ show, onOpen, onRequireLogin, orden = 0 }: ShowCardProps) {
   const platform =
     show.network_name?.trim() ||
     show.us_platforms?.[0] ||
@@ -51,26 +54,26 @@ export default function ShowCard({ show, onOpen, onRequireLogin }: ShowCardProps
   const subtitleText = [genresText, showType, franchise].filter(Boolean).join(' · ');
 
   return (
-    <article className="group flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition duration-300 hover:-translate-y-1 hover:shadow-lg dark:border-slate-800 dark:bg-slate-900">
+    <article
+      data-pulsa
+      style={{ '--i': orden % 30 } as CSSProperties}
+      className="sv-entra group flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition duration-300 hover:-translate-y-1 hover:shadow-lg dark:border-slate-800 dark:bg-slate-900">
       <div className="relative aspect-[2/3] w-full overflow-hidden bg-slate-100 dark:bg-slate-800">
         <button
           type="button"
           onClick={() => onOpen(show.id)}
           aria-label={`Ver ficha de ${show.title}`}
-          className="absolute inset-0 z-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-pastel-accent"
+          className="sv-abre absolute inset-0 z-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-pastel-accent"
         />
-        {show.poster_url ? (
-          <img
-            src={posterSrc(show.poster_url, 'md') ?? undefined}
-            alt=""
-            loading="lazy"
-            className="pointer-events-none absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-105"
+        <div className="pointer-events-none absolute inset-0">
+          <Cartel
+            url={show.poster_url}
+            tam="md"
+            prioridad={orden < 4}
+            icono="h-10 w-10"
+            className="h-full w-full object-cover transition-[opacity,transform] duration-500 group-hover:scale-105"
           />
-        ) : (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-slate-400">
-            <Tv className="h-10 w-10" />
-          </div>
-        )}
+        </div>
         <span className={`pointer-events-none absolute left-2 top-2 z-10 max-w-[65%] truncate ${CAPSULE}`}>{platform}</span>
         <div className="absolute right-2 top-2 z-10">
           <ListToggle showId={show.id} onRequireLogin={onRequireLogin} variant="icon" />

@@ -15,8 +15,11 @@ interface Window {
     guardarCopiaAutomatica?: (nombre: string, json: string) => void;
     version?: () => string;
     listo?: () => void;
+    vibrar?: (tipo: string) => void;
   };
   abrirSerieDesdeNativo?: (showId: number) => void;
+  abrirVistaDesdeNativo?: (vista: string) => void;
+  __svVistaPendiente?: string;
   copiaGuardada?: (ok: boolean) => void;
   enlaceDeSesion?: (texto: string) => void;
   __svEnlacePendiente?: string;

@@ -50,7 +50,7 @@ export type EpisodePatch = {
   season?: number;
   number?: number;
   name: string | null;
-  airdate: string;
+  airdate: string | null;
   runtime: number | null;
   episode_type?: string | null;
   role_override?: EpisodeRole | null;
@@ -62,7 +62,7 @@ export type NewEpisodeInput = {
   season: number;
   number: number;
   name: string | null;
-  airdate: string;
+  airdate: string | null;
   runtime: number | null;
   episode_type: string | null;
   special_tag: SpecialTag;

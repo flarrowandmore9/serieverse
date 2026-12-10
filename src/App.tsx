@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import Navbar from '@/components/Navbar';
 import AuthModal from '@/components/AuthModal';
 import InstallSheet from '@/components/InstallSheet';
@@ -51,6 +51,8 @@ function getInitialView(): ViewId {
 export default function App() {
   const { session, isAdmin, loading } = useAuth();
   const [view, setView] = useState<ViewId>(() => getInitialView());
+  // Hacia dónde entra la sección nueva: desde la derecha si está después en el menú.
+  const [entrada, setEntrada] = useState('');
   const [selectedShowId, setSelectedShowId] = useState<number | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
@@ -71,9 +73,26 @@ export default function App() {
     };
   }, []);
 
+  // Los botones de los widgets (Mis Listas, Ver calendario) abren una sección.
+  useEffect(() => {
+    window.abrirVistaDesdeNativo = (v: string) => {
+      if (VALID_VIEWS.includes(v as ViewId)) navigateRef.current(v as ViewId);
+    };
+    const pendiente = window.__svVistaPendiente;
+    if (pendiente) {
+      window.__svVistaPendiente = undefined;
+      window.abrirVistaDesdeNativo(pendiente);
+    }
+    return () => {
+      window.abrirVistaDesdeNativo = undefined;
+    };
+  }, []);
+
   const openAuth = () => setAuthOpen(true);
   const closeAuth = () => setAuthOpen(false);
+  const navigateRef = useRef<(next: ViewId) => void>(() => undefined);
   const navigate = (next: ViewId) => {
+    if (next !== view) setEntrada(VALID_VIEWS.indexOf(next) > VALID_VIEWS.indexOf(view) ? 'v-der' : 'v-izq');
     setView(next);
     try {
       window.localStorage.setItem(VIEW_STORAGE_KEY, next);
@@ -82,6 +101,7 @@ export default function App() {
     }
     window.scrollTo({ top: 0 });
   };
+  navigateRef.current = navigate;
 
   const renderView = () => {
     const openShow = (showId: number) => {
@@ -126,8 +146,10 @@ export default function App() {
     <div className="flex min-h-screen flex-col bg-pastel-cream text-pastel-textPrimary dark:bg-pastel-creamDark dark:text-pastel-textPrimaryDark">
       <Navbar view={view} onNavigate={navigate} onOpenAuth={openAuth} onOpenInstall={() => setInstallOpen(true)} onOpenSearch={() => setSearchOpen(true)} />
 
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
-        <Suspense fallback={<div className="py-16 text-center text-sm text-slate-500 dark:text-slate-400">Cargando…</div>}>{renderView()}</Suspense>
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8" style={{ overflowX: 'clip' }}>
+        <div key={view} className={entrada}>
+          <Suspense fallback={<div className="py-16 text-center text-sm text-slate-500 dark:text-slate-400">Cargando…</div>}>{renderView()}</Suspense>
+        </div>
       </main>
 
       <footer className="mt-12 border-t border-slate-200/80 bg-white py-8 text-center transition-colors dark:border-slate-800/80 dark:bg-slate-950">
