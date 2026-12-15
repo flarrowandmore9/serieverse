@@ -65,12 +65,12 @@ export default function Navbar({ view, onNavigate, onOpenAuth, onOpenInstall, on
   return (
     <header className="sticky top-0 z-40 border-b border-slate-200/70 bg-white transition-colors dark:border-slate-800/80 dark:bg-slate-950 md:bg-white/90 md:backdrop-blur-md md:dark:bg-slate-950/90">
       <div aria-hidden="true" className={`sv-franja ${cargando ? 'on' : ''}`}><i /></div>
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-        <button type="button" onClick={() => onNavigate('catalog')} className="flex shrink-0 items-center gap-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-tr from-pastel-rose via-pastel-lavender to-pastel-sage text-pastel-accent shadow-sm dark:from-pastel-roseDark dark:via-pastel-lavenderDark dark:to-pastel-sageDark dark:text-pastel-rose">
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6 lg:px-8">
+        <button type="button" onClick={() => onNavigate('catalog')} className="flex min-w-0 items-center gap-2 sm:gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-pastel-rose via-pastel-lavender to-pastel-sage text-pastel-accent shadow-sm dark:from-pastel-roseDark dark:via-pastel-lavenderDark dark:to-pastel-sageDark dark:text-pastel-rose">
             <Clapperboard className="h-5 w-5" />
           </span>
-          <span className="text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+          <span className="truncate text-lg font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-xl">
             {settings.hero_title?.includes('Verse') ? settings.hero_title : <>Serie<span className="text-pastel-accent">Verse</span></>}
           </span>
         </button>
@@ -85,7 +85,7 @@ export default function Navbar({ view, onNavigate, onOpenAuth, onOpenInstall, on
           <NavButton item={{ id: 'suggestions', label: settings.nav_suggestions ?? 'Sugerencias', icon: MessageSquare }} active={view === 'suggestions'} onClick={() => onNavigate('suggestions')} />
         </nav>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           <button
             type="button"
             onClick={onOpenSearch}
@@ -155,14 +155,15 @@ export default function Navbar({ view, onNavigate, onOpenAuth, onOpenInstall, on
             <button
               type="button"
               onClick={() => onNavigate('account')}
-              className={`flex items-center gap-2 rounded-full border border-slate-200 py-1 pl-1 pr-3 text-xs font-bold transition dark:border-slate-800 ${
+              aria-label="Mi cuenta"
+              className={`flex items-center gap-2 rounded-full border border-slate-200 p-1 text-xs font-bold transition dark:border-slate-800 sm:pr-3 ${
                 view === 'account'
                   ? 'bg-pastel-accent text-white'
                   : 'bg-pastel-lavender text-slate-800 hover:opacity-90 dark:bg-pastel-lavenderDark dark:text-slate-100'
               }`}
             >
               <UserRound className="h-5 w-5 rounded-full bg-white p-0.5 text-pastel-accent" />
-              <span className="max-w-[90px] truncate">{profile.name}</span>
+              <span className="hidden max-w-[90px] truncate sm:inline">{profile.name}</span>
             </button>
           ) : (
             <button

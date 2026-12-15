@@ -2,6 +2,14 @@
 @tailwind components;
 @tailwind utilities;
 
+/* La página nunca es más ancha que la pantalla: sin esto, algo un poco ancho deja mover la app
+   de lado y las ventanas quedan cortadas por un borde. «clip» no rompe la cabecera fija. */
+html,
+body {
+  overflow-x: clip;
+  max-width: 100%;
+}
+
 /* ===== Animaciones (Mi cuenta › Animaciones) =====
    Con la clase «anim» en <html> la app se mueve. Sin ella, todo queda quieto salvo los
    indicadores de carga. */
