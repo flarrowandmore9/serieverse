@@ -350,7 +350,7 @@ $function$;
 -- 3. ESPECIALES: tipos nuevos e imagen ----------------------------------------------------------------
 alter table public.show_extras drop constraint if exists show_extras_tipo_check;
 alter table public.show_extras add constraint show_extras_tipo_check
-  check (tipo in ());
+  check (tipo in ('documental', 'making_of', 'podcast', 'entrevista', 'especial', 'otro'));
 alter table public.show_extras add column if not exists imagen text;
 alter table public.show_extras drop constraint if exists show_extras_imagen_check;
 alter table public.show_extras add constraint show_extras_imagen_check
