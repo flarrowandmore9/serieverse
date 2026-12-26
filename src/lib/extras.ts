@@ -1,24 +1,21 @@
 import { supabase } from '@/lib/supabase';
 import { notifyChange } from '@/lib/watched';
 
-// Especiales de cada serie: documentales, entrevistas y especiales fuera de las
-// temporadas. Van aparte de los episodios y no cuentan en el progreso.
+// Especiales de cada serie: documentales, making of, pódcast, entrevistas… Van aparte
+// de los episodios y no cuentan en el progreso.
 
-export type TipoEspecial = 'especial' | 'documental' | 'entrevista' | 'otro';
+export type TipoEspecial = 'documental' | 'making_of' | 'podcast' | 'entrevista' | 'especial' | 'otro';
 
 export const TIPOS_ESPECIAL: { valor: TipoEspecial; nombre: string }[] = [
-  { valor: 'especial', nombre: 'Especial' },
   { valor: 'documental', nombre: 'Documental' },
+  { valor: 'making_of', nombre: 'Making of' },
+  { valor: 'podcast', nombre: 'Podcast' },
   { valor: 'entrevista', nombre: 'Entrevista' },
+  { valor: 'especial', nombre: 'Episodio especial' },
   { valor: 'otro', nombre: 'Otro' },
 ];
 
-export const NOMBRE_TIPO: Record<TipoEspecial, string> = {
-  especial: 'Especial',
-  documental: 'Documental',
-  entrevista: 'Entrevista',
-  otro: 'Otro',
-};
+export const NOMBRE_TIPO = Object.fromEntries(TIPOS_ESPECIAL.map((t) => [t.valor, t.nombre])) as Record<TipoEspecial, string>;
 
 export type Especial = {
   id: number;
@@ -27,6 +24,7 @@ export type Especial = {
   titulo: string;
   fecha: string | null;
   duracion: number | null;
+  imagen?: string | null;
 };
 
 export type DatosEspecial = Omit<Especial, 'id' | 'show_id'>;
@@ -68,7 +66,7 @@ export function ordenarEspeciales(lista: Especial[]): Especial[] {
 export async function fetchEspeciales(showId: number): Promise<Especial[]> {
   const { data, error } = await supabase
     .from('show_extras')
-    .select('id, show_id, tipo, titulo, fecha, duracion')
+    .select('*')
     .eq('show_id', showId);
   if (error) throw error;
   return ordenarEspeciales((data ?? []) as Especial[]);
@@ -118,7 +116,7 @@ export async function crearEspecial(showId: number, datos: DatosEspecial): Promi
   const { data, error } = await supabase
     .from('show_extras')
     .insert({ show_id: showId, ...datos })
-    .select('id, show_id, tipo, titulo, fecha, duracion')
+    .select('id, show_id, tipo, titulo, fecha, duracion, imagen')
     .single();
   if (error) throw error;
   return data as Especial;
@@ -129,7 +127,7 @@ export async function editarEspecial(id: number, datos: DatosEspecial): Promise<
     .from('show_extras')
     .update(datos)
     .eq('id', id)
-    .select('id, show_id, tipo, titulo, fecha, duracion')
+    .select('id, show_id, tipo, titulo, fecha, duracion, imagen')
     .single();
   if (error) throw error;
   return data as Especial;

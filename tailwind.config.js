@@ -18,6 +18,12 @@ export default {
           lavenderDark: '#262238',
           accent: '#967aa1',
           accentHover: '#80628b',
+          // Malva de «Estreno en España»: calendario, leyenda y temporadas usan el mismo.
+          mauve: '#eadfee',
+          mauveInk: '#64496f',
+          mauveDot: '#b49abf',
+          mauveDark: '#3a2f41',
+          mauveInkDark: '#e4d5ea',
           gold: '#f7edda',
           goldDark: '#3a321f',
           textPrimary: '#2b2d42',

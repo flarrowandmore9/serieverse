@@ -1,7 +1,7 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import { Bookmark, BookmarkCheck, Loader2 } from 'lucide-react';
+import { Bookmark, BookmarkCheck } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
-import { addToList, createFolder, fetchFolders, fetchListMembership, moveListItem, removeListItem } from '@/lib/userData';
+import { addToList, carpetaDeEntrada, createFolder, fetchFolders, fetchListMembership, moveListItem, removeListItem } from '@/lib/userData';
 import { avisar, marcarRecien, vibrar } from '@/lib/animaciones';
 import type { ListMembership } from '@/lib/types';
 
@@ -52,13 +52,17 @@ export default function ListToggle({ showId, onRequireLogin, variant = 'full' }:
     };
   }, [session, showId]);
 
+  // Se ve al momento; si no se puede guardar, vuelve a como estaba y se avisa.
   const run = async (action: () => Promise<void>) => {
+    const antes = membership;
     setBusy(true);
     setError(null);
     try {
       await action();
     } catch {
+      setMembership(antes);
       setError('No se pudo guardar el cambio. Inténtalo de nuevo.');
+      if (variant === 'icon') avisar('No se pudo guardar. Revisa la conexión e inténtalo otra vez.');
     } finally {
       setBusy(false);
     }
@@ -72,9 +76,9 @@ export default function ListToggle({ showId, onRequireLogin, variant = 'full' }:
     void run(async () => {
       if (membership) {
         const carpeta = membership.folder;
-        await removeListItem(membership.id);
         setMembership(null);
         vibrar();
+        await removeListItem(membership.id);
         avisar('Quitada de Mis Listas', {
           deshacer: () =>
             void run(async () => {
@@ -84,9 +88,11 @@ export default function ListToggle({ showId, onRequireLogin, variant = 'full' }:
             }),
         });
       } else {
-        setMembership(await addToList(showId, folders[0] ?? 'General'));
+        const carpeta = carpetaDeEntrada(folders);
+        setMembership({ id: 0, folder: carpeta });
         setVez((v) => v + 1);
         vibrar('ok');
+        setMembership(await addToList(showId, carpeta));
         marcarRecien(showId);
         avisar('Guardada en Mis Listas');
       }
@@ -107,8 +113,8 @@ export default function ListToggle({ showId, onRequireLogin, variant = 'full' }:
       return;
     }
     void run(async () => {
-      await moveListItem(membership.id, folder);
       setMembership({ ...membership, folder });
+      await moveListItem(membership.id, folder);
     });
   };
 
@@ -122,17 +128,13 @@ export default function ListToggle({ showId, onRequireLogin, variant = 'full' }:
         disabled={busy}
         aria-label={saved ? 'Quitar de Mis Listas' : 'Añadir a Mis Listas'}
         title={saved ? 'Quitar de Mis Listas' : 'Añadir a Mis Listas'}
-        className={`relative flex h-8 w-8 items-center justify-center rounded-[10px] shadow-sm transition hover:scale-110 disabled:opacity-60 ${
+        className={`relative flex h-8 w-8 items-center justify-center rounded-[10px] shadow-sm transition hover:scale-110 ${
           saved ? 'bg-pastel-accent/90 text-white' : 'bg-slate-900/70 text-white hover:bg-slate-900/80'
         }`}
       >
-        {busy ? (
-          <Loader2 className="h-4 w-4 animate-spin" />
-        ) : (
-          <span key={vez} className={`inline-flex ${vez ? 'sv-salta' : ''}`}>
-            {saved ? <BookmarkCheck className="h-4 w-4" /> : <Bookmark className="h-4 w-4" />}
-          </span>
-        )}
+        <span key={vez} className={`inline-flex ${vez ? 'sv-salta' : ''}`}>
+          {saved ? <BookmarkCheck className="h-4 w-4" /> : <Bookmark className="h-4 w-4" />}
+        </span>
         <Chispas vez={vez} />
       </button>
     );
@@ -144,18 +146,14 @@ export default function ListToggle({ showId, onRequireLogin, variant = 'full' }:
         type="button"
         onClick={toggle}
         disabled={busy}
-        className={`relative flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition disabled:opacity-60 ${
+        className={`relative flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition ${
           saved ? 'bg-slate-100 text-slate-800 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-100' : 'bg-pastel-accent text-white hover:bg-pastel-accentHover'
         }`}
       >
-        {busy ? (
-          <Loader2 className="h-4 w-4 animate-spin" />
-        ) : (
-          <span key={vez} className={`relative inline-flex ${vez ? 'sv-salta' : ''}`}>
-            {saved ? <BookmarkCheck className="h-4 w-4" /> : <Bookmark className="h-4 w-4" />}
-            <Chispas vez={vez} />
-          </span>
-        )}
+        <span key={vez} className={`relative inline-flex ${vez ? 'sv-salta' : ''}`}>
+          {saved ? <BookmarkCheck className="h-4 w-4" /> : <Bookmark className="h-4 w-4" />}
+          <Chispas vez={vez} />
+        </span>
         {saved ? 'En mi lista' : 'Añadir a mi lista'}
       </button>
 

@@ -1,4 +1,6 @@
 import { supabase } from '@/lib/supabase';
+import { olvidarListas } from '@/lib/userData';
+import { olvidarPantallas } from '@/hooks/useAsyncData';
 
 // Copia de seguridad de la cuenta: carpetas, lista, episodios vistos y los ajustes de este dispositivo.
 // En la app Android se guarda donde se elija (el móvil, Drive, OneDrive…); en el navegador se descarga.
@@ -84,6 +86,8 @@ export async function recuperarCopia(texto: string): Promise<Recuperado> {
   if (copia?.app !== 'SerieVerse') throw new Error('El archivo no es una copia de SerieVerse.');
   const { data, error } = await rpcConReintento('restore_backup', { p: copia });
   if (error) throw new Error('No se pudo recuperar la copia. Revisa la conexión e inténtalo otra vez.');
+  olvidarListas();
+  olvidarPantallas();
 
   let ajustes = 0;
   const guardados = (copia.ajustes ?? {}) as Record<string, unknown>;

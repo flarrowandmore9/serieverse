@@ -1,10 +1,12 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import type { Profile } from '@/lib/types';
 import { fetchWidgetKey, uploadLocalWatched } from '@/lib/watched';
 import { subirEspecialesLocales } from '@/lib/extras';
 import { copiaAutomaticaSiToca } from '@/lib/backup';
+import { olvidarListas } from '@/lib/userData';
+import { olvidarPantallas } from '@/hooks/useAsyncData';
 
 type AuthContextValue = {
   session: Session | null;
@@ -28,8 +30,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
 
+  const cuenta = useRef<string | null>(null);
   useEffect(() => {
     const { data: subscription } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      const quien = nextSession?.user.id ?? null;
+      if (quien !== cuenta.current) {
+        cuenta.current = quien;
+        olvidarListas();
+        olvidarPantallas();
+      }
       setSession(nextSession);
       (async () => {
         if (!nextSession) {

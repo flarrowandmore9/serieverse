@@ -928,3 +928,29 @@ button[aria-checked='true']:active > .sv-bola {
     opacity: 0;
   }
 }
+
+/* ───────── 8.0 ───────── */
+/* lista de los desplegables: en el móvil sube; junto al botón, aparece */
+.anim .sv-lista-velo {
+  animation: sv-fade 0.18s ease-out;
+}
+.anim .sv-lista {
+  animation: sv-lista 0.22s cubic-bezier(0.2, 1, 0.3, 1);
+}
+.anim .sv-lista-velo.cierra {
+  animation: sv-fuera 0.2s ease-in forwards;
+}
+@keyframes sv-lista {
+  from {
+    transform: translateY(14px);
+    opacity: 0;
+  }
+}
+/* deslizar entre secciones (solo en la app de Android): el dedo a los lados es de la app */
+.sv-secciones {
+  touch-action: pan-y pinch-zoom;
+}
+/* aviso de carga lenta */
+.anim .sv-lento {
+  animation: sv-ev 0.35s ease-out;
+}

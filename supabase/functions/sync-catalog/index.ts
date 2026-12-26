@@ -402,6 +402,8 @@ async function syncShow(db: Db, row: ShowRow): Promise<string> {
   };
   for (const [field, cols] of Object.entries(lockMap)) if (locked.has(field)) for (const c of cols) delete patch[c];
   if (!patch.synopsis_es && row.synopsis_es) delete patch.synopsis_es;
+  // Sin tráiler en TMDB se conserva el que haya (puede haberlo encontrado la app en YouTube).
+  if (!trailer) { delete patch.trailer_key; delete patch.trailer_lang; }
 
   const { error } = await db.from("shows").update(patch).eq("id", row.id);
   if (error) throw new Error(`${row.title}: ${error.message}`);

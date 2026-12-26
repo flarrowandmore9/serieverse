@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { ChevronDown, Search } from 'lucide-react';
+import { Search } from 'lucide-react';
+import Desplegable from '@/components/Desplegable';
 import ShowCard from '@/components/ShowCard';
-import { EmptyState, ErrorState } from '@/components/PageStates';
+import { AvisoLento, EmptyState, ErrorState } from '@/components/PageStates';
 import { fetchCatalog, type CatalogSort } from '@/lib/catalog';
 import { usePagedList } from '@/hooks/usePagedList';
 import TirarParaActualizar from '@/components/TirarParaActualizar';
@@ -48,8 +49,10 @@ const GENRE_OPTIONS: { value: string; label: string }[] = [
   { value: 'Nature', label: 'Naturaleza' },
 ];
 
+const GENEROS = [{ value: '', label: 'Todos los géneros' }, ...GENRE_OPTIONS];
+
 const PAGE_SIZE = 30;
-const SEARCH_DELAY_MS = 300;
+const SEARCH_DELAY_MS = 180;
 
 export default function CatalogView({ onOpenShow, onRequireLogin }: CatalogViewProps) {
   const [search, setSearch] = useState('');
@@ -132,24 +135,10 @@ export default function CatalogView({ onOpenShow, onRequireLogin }: CatalogViewP
           ))}
         </div>
 
-        <label className="relative inline-flex items-center">
-          <span className="sr-only">Filtrar por género</span>
-          <select
-            value={genre}
-            onChange={(e) => changeGenre(e.target.value)}
-            className="appearance-none rounded-full border border-slate-200 bg-white py-1.5 pl-4 pr-9 text-xs font-semibold text-slate-700 shadow-sm transition hover:border-pastel-accent focus:outline-none focus:ring-2 focus:ring-pastel-accent dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-          >
-            <option value="">Todos los géneros</option>
-            {GENRE_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-          <ChevronDown className="pointer-events-none absolute right-3 h-3.5 w-3.5 text-slate-500" />
-        </label>
+        <Desplegable etiqueta="Géneros" opciones={GENEROS} valor={genre} onCambio={changeGenre} />
       </div>
 
+      <AvisoLento activo={catalog.loading} />
       {catalog.loading && shows.length === 0 && (
         <div aria-label="Cargando series" className="grid grid-cols-2 gap-4 sm:grid-cols-3 sm:gap-6 md:grid-cols-4 lg:grid-cols-5">
           {Array.from({ length: 10 }, (_, i) => (

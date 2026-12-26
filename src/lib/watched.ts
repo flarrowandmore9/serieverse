@@ -29,9 +29,13 @@ async function userId(): Promise<string | null> {
 export async function fetchWatchedIds(showId: number): Promise<Set<number>> {
   const uid = await userId();
   if (!uid) return readLocal();
-  const { data, error } = await supabase.from('user_watched').select('episode_id').eq('show_id', showId);
-  if (error) throw new Error(error.message);
-  return new Set((data ?? []).map((r) => r.episode_id as number));
+  const vistos = new Set<number>();
+  for (let desde = 0; ; desde += 1000) {
+    const { data, error } = await supabase.from('user_watched').select('episode_id').eq('show_id', showId).order('episode_id').range(desde, desde + 999);
+    if (error) throw new Error(error.message);
+    (data ?? []).forEach((r) => vistos.add(r.episode_id as number));
+    if ((data ?? []).length < 1000) return vistos;
+  }
 }
 
 /** Marca o desmarca episodios. Solo cuenta los ya emitidos (lo comprueba también la base de datos). */

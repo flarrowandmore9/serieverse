@@ -4,6 +4,7 @@ import { ErrorState, LoadingState } from '@/components/PageStates';
 import { useAsyncData } from '@/hooks/useAsyncData';
 import { fetchAppSettings, upsertAppSetting } from '@/lib/admin';
 import { refreshAppSettings } from '@/hooks/useAppSettings';
+import { leerApk, textoApk } from '@/lib/apk';
 
 const SETTING_FIELDS: { key: string; label: string; largo?: boolean }[] = [
   { key: 'hero_title', label: 'Título de la portada' },
@@ -11,11 +12,11 @@ const SETTING_FIELDS: { key: string; label: string; largo?: boolean }[] = [
   { key: 'btn_download', label: 'Texto del botón Instalar App' },
   { key: 'nav_catalog', label: 'Nombre del botón Catálogo' },
   { key: 'nav_calendar', label: 'Nombre del botón Calendario' },
+  { key: 'nav_news', label: 'Nombre del botón Noticias' },
   { key: 'nav_platforms', label: 'Nombre del botón Plataformas y Cadenas' },
   { key: 'nav_library', label: 'Nombre del botón Mis Listas' },
   { key: 'nav_suggestions', label: 'Nombre del botón Sugerencias' },
   { key: 'apk_url', label: 'Enlace del APK (Instalar App › App para Android)', largo: true },
-  { key: 'apk_info', label: 'Versión y tamaño del APK que se ven en el botón (por ejemplo 6.0 · 11 MB)' },
 ];
 
 const inputClass =
@@ -29,8 +30,26 @@ export default function AdminSettings() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setValues(settings.data ?? {});
+    if (settings.data) setValues({ nav_news: 'Noticias', ...settings.data });
   }, [settings.data]);
+
+  // Versión y tamaño del APK: se leen del archivo enlazado en cuanto se escribe el enlace.
+  const [apk, setApk] = useState<{ texto: string; bien: boolean } | null>(null);
+  const enlace = (values.apk_url ?? '').trim();
+  useEffect(() => {
+    setApk(null);
+    if (!enlace) return;
+    let vivo = true;
+    const t = window.setTimeout(() => {
+      leerApk(enlace, true)
+        .then((d) => vivo && setApk({ texto: textoApk(d), bien: true }))
+        .catch(() => vivo && setApk({ texto: 'No se ha podido leer un APK en ese enlace. Revisa que sea la dirección directa del archivo.', bien: false }));
+    }, 500);
+    return () => {
+      vivo = false;
+      window.clearTimeout(t);
+    };
+  }, [enlace]);
 
   const handleSave = async () => {
     setSaving(true);
@@ -41,6 +60,7 @@ export default function AdminSettings() {
         const value = values[field.key] ?? '';
         if (value.trim()) await upsertAppSetting(field.key, value.trim());
       }
+      if (apk?.bien) await upsertAppSetting('apk_info', apk.texto);
       await refreshAppSettings();
       setSaved(true);
     } catch {
@@ -72,6 +92,11 @@ export default function AdminSettings() {
                   maxLength={field.largo ? 400 : 80}
                   className={inputClass}
                 />
+                {field.key === 'apk_url' && enlace && (
+                  <span role="status" className={`block text-xs font-medium ${apk && !apk.bien ? 'text-rose-700 dark:text-rose-300' : 'text-slate-500 dark:text-slate-400'}`}>
+                    {!apk ? 'Leyendo el archivo...' : apk.bien ? `El botón de descarga pondrá: ${apk.texto}` : apk.texto}
+                  </span>
+                )}
               </label>
             ))}
           </div>

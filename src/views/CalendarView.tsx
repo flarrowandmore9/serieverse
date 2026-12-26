@@ -96,8 +96,10 @@ function tituloSemana(lunes: string): string {
 }
 const MAX_CHIPS_PER_DAY = 2;
 
-const SPAIN_PREMIERE_CHIP = 'bg-violet-100 text-violet-800 dark:bg-violet-900/60 dark:text-violet-100';
-const SPAIN_PREMIERE_DOT = 'bg-violet-400';
+const SPAIN_PREMIERE_CHIP = 'bg-pastel-mauve text-pastel-mauveInk dark:bg-pastel-mauveDark dark:text-pastel-mauveInkDark';
+const SPAIN_PREMIERE_DOT = 'bg-pastel-mauveDot';
+// Botón elegido de la leyenda: neutro y claro, para que mande el color del punto.
+const LEYENDA_ELEGIDA = 'sv-elegido bg-slate-100 font-bold text-slate-800 ring-1 ring-slate-300 dark:bg-slate-800 dark:text-slate-100 dark:ring-slate-600';
 
 const ROLE_LEGEND: { role: EpisodeRole; label: string; chip: string; dot: string }[] = [
   {
@@ -344,7 +346,7 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
           aria-pressed={isActive}
           className={`flex items-center gap-1.5 rounded-full px-2 py-1 text-[11px] transition sm:px-2.5 sm:text-xs ${
             isActive
-              ? 'sv-elegido bg-slate-900 text-white shadow-sm dark:bg-white dark:text-slate-900'
+              ? LEYENDA_ELEGIDA
               : 'hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
@@ -584,8 +586,8 @@ export default function CalendarView({ onOpenShow }: CalendarViewProps) {
                 aria-pressed={activeFilter === 'spain_premiere'}
                 className={`flex items-center gap-1.5 rounded-full px-2 py-1 text-[11px] transition sm:px-2.5 sm:text-xs ${
                   activeFilter === 'spain_premiere'
-                    ? 'sv-elegido bg-violet-700 text-white shadow-sm'
-                    : 'hover:bg-violet-50 dark:hover:bg-violet-950/40'
+                    ? LEYENDA_ELEGIDA
+                    : 'hover:bg-slate-100 dark:hover:bg-slate-800'
                 }`}
               >
                 <span className={`h-2 w-2 shrink-0 rounded-full sm:h-2.5 sm:w-2.5 ${SPAIN_PREMIERE_DOT}`} />

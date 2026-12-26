@@ -38,7 +38,15 @@ export const SHOW_TYPES_OPTIONS: { value: string; label: string }[] = [
   { value: 'Precuela', label: 'Precuela' },
   { value: 'Anthology', label: 'Antología' },
   { value: 'Miniserie', label: 'Miniserie' },
+  { value: 'Serie Diaria', label: 'Serie Diaria' },
 ];
+
+/** Nombre que se ve de un tipo guardado, también de los que se guardaron con nombres antiguos. */
+const TIPOS_ANTIGUOS: Record<string, string> = { Miniseries: 'Miniserie' };
+export function nombreTipoSerie(tipo: string | null | undefined): string | null {
+  if (!tipo) return null;
+  return SHOW_TYPES_OPTIONS.find((o) => o.value === tipo)?.label ?? TIPOS_ANTIGUOS[tipo] ?? tipo;
+}
 
 export function statusLabel(status: string | null): { label: string; className: string } {
   switch (status) {

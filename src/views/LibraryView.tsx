@@ -1,8 +1,9 @@
 import { useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
-import { ArrowDownAZ, Plus, Trash2 } from 'lucide-react';
+import { ArrowDownAZ, Check, ChevronDown, ChevronUp, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { EmptyState, ErrorState, LoadingState } from '@/components/PageStates';
 import { useAsyncData } from '@/hooks/useAsyncData';
-import { addToList, createFolder, deleteFolder, fetchFolders, fetchListEntries, moveListItem, removeListItem } from '@/lib/userData';
+import { addToList, createFolder, deleteFolder, fetchFolders, fetchListEntries, moveListItem, orderFolders, removeListItem, renameFolder } from '@/lib/userData';
+import { explicarError } from '@/lib/admin';
 import Cartel from '@/components/Cartel';
 import { avisar, tomarRecientes, vibrar } from '@/lib/animaciones';
 import { useMarcaDeslizante } from '@/hooks/useMarcaDeslizante';
@@ -17,16 +18,37 @@ type LibraryViewProps = {
 
 type SortMode = 'recent' | 'title';
 
+// De la A a la Z salvo que se elija otra cosa con el botón AZ. Se recuerda en este dispositivo.
+const CLAVE_ORDEN = 'serieverse_mis_listas_orden';
+function leerOrden(): SortMode {
+  try {
+    return localStorage.getItem(CLAVE_ORDEN) === 'recent' ? 'recent' : 'title';
+  } catch {
+    return 'title';
+  }
+}
+
 export default function LibraryView({ onOpenShow }: LibraryViewProps) {
-  const folders = useAsyncData(fetchFolders, []);
-  const entries = useAsyncData(fetchListEntries, []);
+  const folders = useAsyncData(() => fetchFolders(true), [], 'carpetas');
+  const entries = useAsyncData(fetchListEntries, [], 'lista');
   // Al tirar para actualizar, «Seguir viendo» también se vuelve a pedir.
   const [vuelta, setVuelta] = useState(0);
   const [activeFolder, setActiveFolder] = useState<string>('Todas');
   const [newFolder, setNewFolder] = useState('');
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
-  const [sortMode, setSortMode] = useState<SortMode>('recent');
+  const [sortMode, setSortMode] = useState<SortMode>(leerOrden);
+  const cambiarOrden = () => {
+    const siguiente: SortMode = sortMode === 'title' ? 'recent' : 'title';
+    setSortMode(siguiente);
+    vibrar();
+    try {
+      localStorage.setItem(CLAVE_ORDEN, siguiente);
+    } catch {
+      // Sin almacenamiento: solo esta vez
+    }
+    avisar(siguiente === 'title' ? 'Ordenadas de la A a la Z' : 'Ordenadas por las últimas añadidas');
+  };
   const [manageMode, setManageMode] = useState(false);
   // Las que se están quitando encogen antes de irse.
   const [saliendo, setSaliendo] = useState<Set<number>>(new Set());
@@ -39,15 +61,12 @@ export default function LibraryView({ onOpenShow }: LibraryViewProps) {
   const cargandoTodo = !folders.data || !entries.data;
   useFranja((folders.loading || entries.loading) && !cargandoTodo);
 
-  const folderNames = useMemo(() => {
-    const names = folders.data ?? [];
-    return names.includes('Favoritas') ? ['Favoritas', ...names.filter((name) => name !== 'Favoritas')] : names;
-  }, [folders.data]);
+  const folderNames = useMemo(() => folders.data ?? [], [folders.data]);
 
   const visible = useMemo(() => {
     const filtered = (entries.data ?? []).filter((entry) => activeFolder === 'Todas' || entry.folder === activeFolder);
     if (sortMode === 'title') {
-      return [...filtered].sort((a, b) => a.show.title.localeCompare(b.show.title, 'es'));
+      return [...filtered].sort((a, b) => a.show.title.localeCompare(b.show.title, 'es', { sensitivity: 'base', numeric: true }));
     }
     return filtered;
   }, [entries.data, activeFolder, sortMode]);
@@ -80,16 +99,53 @@ export default function LibraryView({ onOpenShow }: LibraryViewProps) {
     }
   };
 
-  const changeFolder = async (itemId: number, folder: string) => {
-    setBusyId(itemId);
+  /** El nombre nuevo se ve al momento en la app y en el widget; las series no se mueven. */
+  const cambiarNombre = async (viejo: string, nuevo: string): Promise<boolean> => {
     setActionError(null);
     try {
+      await renameFolder(viejo, nuevo);
+      const poner = (n: string) => (n === viejo ? nuevo : n);
+      folders.mutate((prev) => prev?.map(poner) ?? null);
+      entries.mutate((prev) => prev?.map((e) => ({ ...e, folder: poner(e.folder) })) ?? null);
+      setActiveFolder(poner);
+      avisar(`«${viejo}» ahora se llama «${nuevo}»`);
+      return true;
+    } catch (error) {
+      setActionError(`No se pudo cambiar el nombre. ${explicarError(error)}`);
+      return false;
+    }
+  };
+
+  const colaOrden = useRef<Promise<void>>(Promise.resolve());
+  const moverCarpeta = (nombre: string, paso: number) => {
+    const antes = folderNames;
+    const i = antes.indexOf(nombre);
+    const j = i + paso;
+    if (i < 0 || j < 0 || j >= antes.length) return;
+    const nuevas = [...antes];
+    [nuevas[i], nuevas[j]] = [nuevas[j], nuevas[i]];
+    setActionError(null);
+    vibrar();
+    folders.mutate(nuevas);
+    // Varios toques seguidos se guardan uno detrás de otro, en orden.
+    colaOrden.current = colaOrden.current.then(() =>
+      orderFolders(nuevas).catch((error) => {
+        setActionError(`No se pudo guardar el orden. ${explicarError(error)}`);
+        folders.reload();
+      }),
+    );
+  };
+
+  const changeFolder = async (itemId: number, folder: string) => {
+    const antes = entries.data?.find((e) => e.id === itemId)?.folder;
+    const poner = (f: string) => entries.mutate((prev) => prev?.map((e) => (e.id === itemId ? { ...e, folder: f } : e)) ?? null);
+    setActionError(null);
+    poner(folder);
+    try {
       await moveListItem(itemId, folder);
-      entries.reload();
     } catch {
+      if (antes) poner(antes);
       setActionError('No se pudo mover la serie. Inténtalo de nuevo.');
-    } finally {
-      setBusyId(null);
     }
   };
 
@@ -190,44 +246,41 @@ export default function LibraryView({ onOpenShow }: LibraryViewProps) {
             </form>
             <button
               type="button"
-              aria-label={sortMode === 'recent' ? 'Ordenar alfabéticamente' : 'Ordenar por recientes'}
-              title={sortMode === 'recent' ? 'Ordenar A-Z' : 'Ordenar por recientes'}
-              onClick={() => setSortMode((prev) => (prev === 'recent' ? 'title' : 'recent'))}
-              className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-slate-600 ring-1 ring-slate-200 transition hover:bg-pastel-rose/40 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700"
+              aria-label="Ordenar de la A a la Z"
+              aria-pressed={sortMode === 'title'}
+              title={sortMode === 'title' ? 'De la A a la Z. Pulsa para ver primero las últimas añadidas' : 'Las últimas añadidas primero. Pulsa para ordenar de la A a la Z'}
+              onClick={cambiarOrden}
+              className={`flex h-9 w-9 items-center justify-center rounded-full ring-1 transition ${sortMode === 'title' ? 'bg-pastel-rose text-pastel-accentHover ring-pastel-accent/40 dark:bg-pastel-roseDark dark:text-pastel-rose' : 'bg-white text-slate-600 ring-slate-200 hover:bg-pastel-rose/40 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700'}`}
             >
               <ArrowDownAZ className="h-4 w-4" />
             </button>
             <button
               type="button"
-              aria-label={manageMode ? 'Salir de modo gestión' : 'Eliminar carpetas'}
-              title={manageMode ? 'Salir de gestión' : 'Eliminar carpetas'}
+              aria-label={manageMode ? 'Terminar de editar carpetas' : 'Editar carpetas'}
+              aria-expanded={manageMode}
+              title={manageMode ? 'Terminar' : 'Editar carpetas: nombre, orden y borrar'}
               onClick={() => setManageMode((prev) => !prev)}
-              className={`flex h-9 w-9 items-center justify-center rounded-full ring-1 transition ${manageMode ? 'bg-rose-100 text-rose-700 ring-rose-300 dark:bg-rose-900/40 dark:text-rose-200 dark:ring-rose-800' : 'bg-white text-slate-600 ring-slate-200 hover:bg-pastel-rose/40 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700'}`}
+              className={`flex h-9 w-9 items-center justify-center rounded-full ring-1 transition ${manageMode ? 'bg-pastel-accent text-white ring-pastel-accent' : 'bg-white text-slate-600 ring-slate-200 hover:bg-pastel-rose/40 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700'}`}
             >
-              <Trash2 className="h-4 w-4" />
+              {manageMode ? <Check className="h-4 w-4" strokeWidth={3} /> : <Pencil className="h-4 w-4" />}
             </button>
           </div>
 
           {manageMode && (
-            <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 dark:border-rose-900 dark:bg-rose-950/40">
-              <p className="mb-3 text-xs font-bold text-rose-700 dark:text-rose-300">Modo gestión — pulsa el botón para eliminar una carpeta personal:</p>
-              <div className="flex flex-wrap gap-2">
-                {folderNames.filter((name) => name !== 'Favoritas').map((name) => (
-                  <button
-                    key={name}
-                    type="button"
-                    onClick={() => removeFolder(name)}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-2 text-xs font-bold text-rose-700 ring-1 ring-rose-200 transition hover:bg-rose-100 dark:bg-slate-800 dark:text-rose-300 dark:ring-rose-800"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    {name}
-                  </button>
-                ))}
-                {folderNames.filter((name) => name !== 'Favoritas').length === 0 && (
-                  <p className="text-xs text-slate-500">No hay carpetas personales para eliminar.</p>
-                )}
-              </div>
-            </div>
+            <ul aria-label="Editar carpetas" className="sv-despliega divide-y divide-slate-200 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
+              {folderNames.map((name, i) => (
+                <FilaCarpeta
+                  key={name}
+                  nombre={name}
+                  primera={i === 0}
+                  ultima={i === folderNames.length - 1}
+                  otras={folderNames}
+                  onMover={(paso) => moverCarpeta(name, paso)}
+                  onNombre={(nuevo) => cambiarNombre(name, nuevo)}
+                  onBorrar={name === 'Favoritas' ? undefined : () => removeFolder(name)}
+                />
+              ))}
+            </ul>
           )}
 
           {actionError && <p role="alert" className="text-sm font-medium text-rose-700">{actionError}</p>}
@@ -301,5 +354,92 @@ export default function LibraryView({ onOpenShow }: LibraryViewProps) {
         <LibrarySettings />
       </div>
     </section>
+  );
+}
+
+type FilaCarpetaProps = {
+  nombre: string;
+  primera: boolean;
+  ultima: boolean;
+  otras: string[];
+  onMover: (paso: number) => void;
+  onNombre: (nuevo: string) => Promise<boolean>;
+  onBorrar?: () => void;
+};
+
+const BOTON_FILA =
+  'flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-pastel-accent disabled:opacity-30 disabled:hover:bg-transparent dark:text-slate-300 dark:hover:bg-slate-800';
+
+/** Una carpeta en «Editar carpetas»: subir, bajar, cambiar el nombre y borrar. */
+function FilaCarpeta({ nombre, primera, ultima, otras, onMover, onNombre, onBorrar }: FilaCarpetaProps) {
+  const [editando, setEditando] = useState(false);
+  const [texto, setTexto] = useState(nombre);
+  const [guardando, setGuardando] = useState(false);
+  const limpio = texto.trim();
+  const repetida = limpio.toLowerCase() !== nombre.toLowerCase() && otras.some((o) => o.toLowerCase() === limpio.toLowerCase());
+
+  const guardar = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!limpio || repetida || guardando) return;
+    if (limpio === nombre) return setEditando(false);
+    setGuardando(true);
+    const bien = await onNombre(limpio);
+    setGuardando(false);
+    if (bien) setEditando(false);
+  };
+
+  if (editando) {
+    return (
+      <li className="px-3 py-2">
+        <form onSubmit={guardar} className="flex items-center gap-1">
+          <input
+            autoFocus
+            value={texto}
+            onChange={(e) => setTexto(e.target.value)}
+            onKeyDown={(e) => e.key === 'Escape' && setEditando(false)}
+            maxLength={40}
+            aria-label={`Nombre nuevo de ${nombre}`}
+            className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-pastel-cream px-3.5 py-2 text-sm font-semibold text-slate-900 focus:border-pastel-accent focus:outline-none focus:ring-2 focus:ring-pastel-accent/30 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+          />
+          <button type="submit" disabled={!limpio || repetida || guardando} aria-label="Guardar el nombre" className={`${BOTON_FILA} text-pastel-accent`}>
+            <Check className="h-4 w-4" strokeWidth={3} />
+          </button>
+          <button type="button" onClick={() => setEditando(false)} aria-label="Cancelar" className={BOTON_FILA}>
+            <X className="h-4 w-4" />
+          </button>
+        </form>
+        {repetida && <p role="alert" className="px-1 pt-1 text-xs font-medium text-rose-700 dark:text-rose-300">Ya tienes otra carpeta con ese nombre.</p>}
+      </li>
+    );
+  }
+  return (
+    <li className="flex items-center gap-1 py-1.5 pl-4 pr-2">
+      <span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900 dark:text-white">{nombre}</span>
+      <button type="button" disabled={primera} onClick={() => onMover(-1)} aria-label={`Subir ${nombre}`} title="Subir" className={BOTON_FILA}>
+        <ChevronUp className="h-5 w-5" />
+      </button>
+      <button type="button" disabled={ultima} onClick={() => onMover(1)} aria-label={`Bajar ${nombre}`} title="Bajar" className={BOTON_FILA}>
+        <ChevronDown className="h-5 w-5" />
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setTexto(nombre);
+          setEditando(true);
+        }}
+        aria-label={`Cambiar el nombre de ${nombre}`}
+        title="Cambiar el nombre"
+        className={BOTON_FILA}
+      >
+        <Pencil className="h-4 w-4" />
+      </button>
+      {onBorrar ? (
+        <button type="button" onClick={onBorrar} aria-label={`Eliminar ${nombre}`} title="Eliminar" className={`${BOTON_FILA} hover:text-rose-600`}>
+          <Trash2 className="h-4 w-4" />
+        </button>
+      ) : (
+        <span className="w-10 shrink-0" aria-hidden="true" />
+      )}
+    </li>
   );
 }

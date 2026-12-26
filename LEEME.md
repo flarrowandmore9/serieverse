@@ -1,16 +1,42 @@
-# SerieVerse 7.4
+# SerieVerse 8.0
 
 Web y APK de SerieVerse. Mismo diseño que la versión anterior, con lo añadido en la propuesta.
 
 ## Qué hay en esta carpeta
 
-- `SerieVerse 7.4.apk`: la app para Android (Android 8 o posterior). Se instala a mano, encima de la anterior.
-- `SerieVerse 7.4 Efectos.apk`: versión de prueba con más animaciones. Se llama «SerieVerse Efectos» y se instala al lado de la normal, sin sustituirla. Usa la misma cuenta y los mismos datos.
-- `SerieVerse 7.4 Bolt.zip` y `SerieVerse 7.4 Efectos Bolt.zip` (en la carpeta de arriba): el mismo proyecto para importarlo en Bolt. La de efectos solo se diferencia en la línea `VITE_EFECTOS=1` del `.env`.
+- `SerieVerse 8.0.apk`: la app para Android (Android 8 o posterior). Se instala a mano, encima de la anterior.
+- `SerieVerse 8.0 Efectos.apk`: versión de prueba con más animaciones. Se llama «SerieVerse Efectos» y se instala al lado de la normal, sin sustituirla. Usa la misma cuenta y los mismos datos.
+- `SerieVerse 8.0 Bolt.zip` y `SerieVerse 8.0 Efectos Bolt.zip` (en la carpeta de arriba): el mismo proyecto para importarlo en Bolt. La de efectos solo se diferencia en la línea `VITE_EFECTOS=1` del `.env`.
 - `src/`: la web (React + Vite + Tailwind).
 - `android/`: el proyecto Android que envuelve la web y añade widgets y avisos.
 - `supabase/`: base de datos (`migrations/`) y funciones (`functions/`).
 - `docs/migraciones-originales/`: las migraciones de la versión anterior, solo como referencia.
+
+## Novedades de la 8.0
+
+Datos y rendimiento
+- Añadir episodios y temporadas funciona en cualquier serie. La causa del error era que la base de datos recorría la tabla entera de episodios (no había un índice adecuado) y se pasaba del tiempo máximo. Ahora hay índices y una sola función (`admin_guardar_episodio`) que guarda y devuelve el episodio. Fecha, título y duración son opcionales.
+- Marcar visto se ve al momento en la ficha, en Mis Listas y en los widgets, y se guarda por detrás. Si falla, se deshace y se puede reintentar.
+- Cada sección recuerda sus últimos datos: al volver no se queda en blanco. Si una carga tarda, sale un aviso que se quita solo.
+- Los errores están siempre en español y dicen qué hacer.
+
+Web y app
+- Desplegables propios en «Todos los géneros» y «Cadenas y plataformas», con buscador si la lista es larga.
+- Calendario: leyenda elegida en un tono claro y «Estreno España» en mauve suave, también en las temporadas.
+- Noticias: cada una puede llevar su fuente. Lo que no se puede confirmar no se publica.
+- Mis Listas: orden alfabético por defecto (se recuerda el cambio) y carpetas que se renombran y se ordenan.
+- Ficha: reparto más grande y centrado; tipo «Serie Diaria»; Especiales dentro de Temporadas, con contador, barra, tipos e imagen.
+- Tráiler siempre dentro de la app: si la serie no tiene, la función `trailer` busca el oficial (TMDB y, si no, el canal de YouTube de la cadena o plataforma), comprueba que se deja incrustar y lo guarda. Solo se ofrece YouTube si el vídeo no se deja ver fuera o si no hay tráiler oficial, y se explica.
+- APK: deslizar a los lados cambia de sección. No actúa en tiras, desplegables, ventanas ni fichas.
+- Gestión › Textos y menú: «Nombre del botón Noticias». La versión y el tamaño del APK se leen del propio archivo enlazado.
+- La app avisa cuando hay una versión nueva y la instala encima con un toque. Antes comprueba que es la misma app, más nueva y con la misma firma. Android siempre pide confirmar la instalación.
+
+Widgets: quedan seis
+- Ver a continuación, Próximos episodios, Siguiente por ver, Mis listas, Mi ritmo y ¿Qué veo hoy?
+- Se quitan Calendario, Estrenos de la semana, Mis listas (el de la 6.0), Cuenta atrás, Renovadas y canceladas, Hoy en tus plataformas y Para retomar.
+- Los seis usan clases que ya existían (`WidgetSeguir`, `WidgetProximos`, `WidgetSiguiente`, `WidgetMosaico`, `WidgetContador`, `WidgetQueVeo`): los que estaban puestos se convierten en el nuevo sin moverse.
+- Android no deja que un widget se deslice hacia los lados (ese gesto es de la pantalla de inicio): en Siguiente por ver y ¿Qué veo hoy? se pasa de serie tocando los lados del cartel.
+- Código: `WidgetsDatos.kt` (qué se pide y cómo se ordena), `Widgets.kt` (dibujo), `ListaServicio.kt` (filas de las listas), `Actualizador.kt` (versión nueva).
 
 ## Novedades de la 7.4 (parte 5: widgets)
 
@@ -124,10 +150,7 @@ Web y APK de SerieVerse. Mismo diseño que la versión anterior, con lo añadido
 
 ## Widgets del APK
 
-- De la 7.4, adaptables al tamaño: Siguiente por ver, Mis listas · Mosaico, Próximos episodios, Cuenta atrás, Estrenos de la semana, ¿Qué veo hoy?, Mi progreso, Renovadas y canceladas, Hoy en tus plataformas y Para retomar (detalle en «Novedades de la 7.4»).
-- De la 6.0: Mis listas (carpeta con pendientes y próximo estreno), Seguir viendo (una serie con «+1 Visto» y flecha) y Calendario (lo de cada día, con flechas).
-
-Calendario y Estrenos de la semana funcionan sin cuenta; Hoy en tus plataformas también. Los de Mis Listas usan la cuenta con la que se entra en la app. Se refrescan cada pocas horas, al salir de la app y al marcar algo.
+Los seis usan la cuenta con la que se entra en la app. Se adaptan desde 2×2 celdas. Se refrescan cada pocas horas, a medianoche, al salir de la app y al marcar algo (detalle en «Novedades de la 8.0»).
 
 ## Sincronización
 
@@ -174,7 +197,8 @@ Si se cambia `src/lib/platforms.ts`, hay que copiarlo a la función con `npm run
 - `20261224140000_especiales.sql`: especiales de cada serie y especiales vistos, copia de seguridad y fusión de series con especiales (7.2).
 - `20261224160000_seguir_viendo.sql`: series pausadas, quitadas o retomadas en Seguir viendo y progreso por temporada (`my_seguir`) (7.3).
 - `20261224180000_widgets_7.sql`: funciones de solo lectura de los widgets nuevos (7.4).
-- `SerieVerse 7.3 Supabase.sql` (carpeta de arriba): los cambios de la 7.0 a la 7.3 juntos, por si hay que montarlos en otro proyecto. Ya están aplicados en el proyecto actual.
+- `20261226120000_version_8.sql`: alta de episodios, índices, orden y nombre de carpetas, tipos de especiales, revisión de noticias con fuente y datos de los seis widgets (8.0).
+- `SerieVerse 8.0 Supabase.sql` (carpeta de arriba): los cambios de la 7.0 a la 8.0 juntos, para pegarlos en el editor SQL si hiciera falta o para montarlos en otro proyecto. Los de la 8.0 solos están en `20261226120000_version_8.sql`.
 - `20261206140000_avisos_por_correo.sql`: avisos por correo a la administradora al crear una cuenta o llegar una sugerencia. Llama a la función `avisos` con la dirección y la clave guardadas en el almacén de secretos (vault) de Supabase.
 
 Los widgets y el calendario del móvil usan una clave privada por usuaria (`user_widget_keys`), nunca la contraseña.

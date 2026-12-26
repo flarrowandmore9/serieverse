@@ -14,26 +14,27 @@ import { useAuth } from '@/context/AuthContext';
 import { registerShowView } from '@/lib/catalog';
 import CatalogView from '@/views/CatalogView';
 import LibraryView from '@/views/LibraryView';
+import AvisoActualizacion from '@/components/AvisoActualizacion';
+import { SECCIONES, useDeslizarSecciones } from '@/hooks/useDeslizarSecciones';
 import type { ViewId } from '@/lib/types';
 
-const AccountView = lazy(() => import('@/views/AccountView'));
-const AdminView = lazy(() => import('@/views/AdminView'));
-const CalendarView = lazy(() => import('@/views/CalendarView'));
-const NewsView = lazy(() => import('@/components/NewsView'));
-const PlatformsView = lazy(() => import('@/views/PlatformsView'));
-const SuggestionsView = lazy(() => import('@/views/SuggestionsView'));
+const cargarSeccion = {
+  account: () => import('@/views/AccountView'),
+  admin: () => import('@/views/AdminView'),
+  calendar: () => import('@/views/CalendarView'),
+  news: () => import('@/components/NewsView'),
+  platforms: () => import('@/views/PlatformsView'),
+  suggestions: () => import('@/views/SuggestionsView'),
+};
+const AccountView = lazy(cargarSeccion.account);
+const AdminView = lazy(cargarSeccion.admin);
+const CalendarView = lazy(cargarSeccion.calendar);
+const NewsView = lazy(cargarSeccion.news);
+const PlatformsView = lazy(cargarSeccion.platforms);
+const SuggestionsView = lazy(cargarSeccion.suggestions);
 
 const VIEW_STORAGE_KEY = 'serieverse_active_view';
-const VALID_VIEWS: ViewId[] = [
-  'catalog',
-  'calendar',
-  'news',
-  'platforms',
-  'suggestions',
-  'library',
-  'account',
-  'admin',
-];
+const VALID_VIEWS: ViewId[] = [...SECCIONES, 'account', 'admin'];
 
 function getInitialView(): ViewId {
   if (typeof window === 'undefined') return 'catalog';
@@ -54,6 +55,9 @@ export default function App() {
   // Hacia dónde entra la sección nueva: desde la derecha si está después en el menú.
   const [entrada, setEntrada] = useState('');
   const [selectedShowId, setSelectedShowId] = useState<number | null>(null);
+  // Episodio por el que se abre la ficha cuando se llega desde un widget.
+  const [vezFicha, setVezFicha] = useState(0);
+  const [inicioFicha, setInicioFicha] = useState<{ temporada: number; episodio: number } | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [installOpen, setInstallOpen] = useState(false);
@@ -62,12 +66,20 @@ export default function App() {
 
   // Los widgets del móvil abren una serie concreta a través de esta función.
   useEffect(() => {
-    window.abrirSerieDesdeNativo = (showId: number) => {
+    window.abrirSerieDesdeNativo = (showId: number, temporada?: number, episodio?: number) => {
+      setInicioFicha(temporada && episodio ? { temporada, episodio } : null);
+      setVezFicha((v) => v + 1);
       setSelectedShowId(showId);
       registerShowView(showId).catch(() => undefined);
     };
     const pendiente = new URLSearchParams(window.location.search).get('serie');
-    if (pendiente && /^\d+$/.test(pendiente)) setSelectedShowId(Number(pendiente));
+    if (pendiente && /^\d+$/.test(pendiente)) {
+      const q = new URLSearchParams(window.location.search);
+      const temporada = Number(q.get('temporada'));
+      const episodio = Number(q.get('episodio'));
+      if (temporada && episodio) setInicioFicha({ temporada, episodio });
+      setSelectedShowId(Number(pendiente));
+    }
     return () => {
       window.abrirSerieDesdeNativo = undefined;
     };
@@ -76,7 +88,18 @@ export default function App() {
   // Los botones de los widgets (Mis Listas, Ver calendario) abren una sección.
   useEffect(() => {
     window.abrirVistaDesdeNativo = (v: string) => {
-      if (VALID_VIEWS.includes(v as ViewId)) navigateRef.current(v as ViewId);
+      // «Mi ritmo» abre las estadísticas, que están arriba en Mis Listas.
+      const destino = v === 'estadisticas' ? 'library' : v;
+      if (!VALID_VIEWS.includes(destino as ViewId)) return;
+      setSelectedShowId(null);
+      navigateRef.current(destino as ViewId);
+      if (v !== 'estadisticas') return;
+      let veces = 0;
+      const t = window.setInterval(() => {
+        const caja = document.querySelector('[data-estadisticas]');
+        if (caja) caja.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        if (caja || ++veces > 40) window.clearInterval(t);
+      }, 200);
     };
     const pendiente = window.__svVistaPendiente;
     if (pendiente) {
@@ -103,8 +126,18 @@ export default function App() {
   };
   navigateRef.current = navigate;
 
+  const principal = useRef<HTMLElement>(null);
+  useDeslizarSecciones(principal, view, navigate);
+
+  // Las demás secciones se descargan en un rato libre: al entrar en ellas ya no hay espera.
+  useEffect(() => {
+    const t = window.setTimeout(() => Object.values(cargarSeccion).forEach((f) => void f().catch(() => undefined)), 2500);
+    return () => window.clearTimeout(t);
+  }, []);
+
   const renderView = () => {
     const openShow = (showId: number) => {
+      setInicioFicha(null);
       setSelectedShowId(showId);
       registerShowView(showId).catch(() => undefined);
     };
@@ -146,9 +179,10 @@ export default function App() {
     <div className="flex min-h-screen flex-col bg-pastel-cream text-pastel-textPrimary dark:bg-pastel-creamDark dark:text-pastel-textPrimaryDark">
       <Navbar view={view} onNavigate={navigate} onOpenAuth={openAuth} onOpenInstall={() => setInstallOpen(true)} onOpenSearch={() => setSearchOpen(true)} />
 
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8" style={{ overflowX: 'clip' }}>
+      <main ref={principal} className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8" style={{ overflowX: 'clip' }}>
+        <AvisoActualizacion />
         <div key={view} className={entrada}>
-          <Suspense fallback={<div className="py-16 text-center text-sm text-slate-500 dark:text-slate-400">Cargando…</div>}>{renderView()}</Suspense>
+          <Suspense fallback={<LoadingState label="Cargando..." />}>{renderView()}</Suspense>
         </div>
       </main>
 
@@ -179,17 +213,20 @@ export default function App() {
           onClose={() => setSearchOpen(false)}
           onSelect={(showId) => {
             setSearchOpen(false);
+            setInicioFicha(null);
             setSelectedShowId(showId);
           }}
         />
       )}
       {selectedShowId !== null && (
         <ShowDetailModal
-          key={selectedShowId}
+          key={`${selectedShowId}-${vezFicha}`}
           showId={selectedShowId}
+          inicio={inicioFicha}
           onClose={() => setSelectedShowId(null)}
           onRequireLogin={openAuth}
           onOpenShow={(id) => {
+            setInicioFicha(null);
             setSelectedShowId(id);
             registerShowView(id).catch(() => undefined);
           }}

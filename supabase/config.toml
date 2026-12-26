@@ -11,3 +11,6 @@ verify_jwt = false
 
 [functions.cuenta-anterior]
 verify_jwt = false
+
+[functions.trailer]
+verify_jwt = false

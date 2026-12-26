@@ -57,17 +57,6 @@ export type EpisodePatch = {
   special_tag?: SpecialTag;
 };
 
-export type NewEpisodeInput = {
-  show_id: number;
-  season: number;
-  number: number;
-  name: string | null;
-  airdate: string | null;
-  runtime: number | null;
-  episode_type: string | null;
-  special_tag: SpecialTag;
-};
-
 export async function fetchAllProfiles(): Promise<Profile[]> {
   const { data, error } = await supabase.from('profiles').select('*').order('created_at', { ascending: false });
   if (error) throw new Error(error.message);
@@ -221,15 +210,22 @@ export async function addShow(showData: Record<string, any>) {
   return savedShow;
 }
 
+/** Todos los episodios guardados de una serie, de 1.000 en 1.000, con las copias repetidas incluidas. */
 export async function fetchEpisodesForAdmin(showId: number): Promise<Episode[]> {
-  const { data, error } = await supabase
-    .from('episodes')
-    .select('tvmaze_episode_id, show_id, season, number, name, airdate, runtime, episode_type, role_override, special_tag')
-    .eq('show_id', showId)
-    .order('season', { ascending: true })
-    .order('number', { ascending: true });
-  if (error) throw new Error(error.message);
-  return (data ?? []) as Episode[];
+  const todos: Episode[] = [];
+  for (let desde = 0; ; desde += 1000) {
+    const { data, error } = await supabase
+      .from('episodes')
+      .select('tvmaze_episode_id, show_id, season, number, name, airdate, runtime, episode_type, role_override, special_tag')
+      .eq('show_id', showId)
+      .order('season', { ascending: true })
+      .order('number', { ascending: true })
+      .order('tvmaze_episode_id')
+      .range(desde, desde + 999);
+    if (error) throw new Error(error.message);
+    todos.push(...((data ?? []) as Episode[]));
+    if ((data ?? []).length < 1000) return todos;
+  }
 }
 
 export async function updateEpisode(episodeId: number, patch: EpisodePatch): Promise<void> {
@@ -242,44 +238,9 @@ export async function updateEpisode(episodeId: number, patch: EpisodePatch): Pro
   if (!data?.length) throw new Error('No se actualizó ningún episodio.');
 }
 
-export async function addManualEpisode(input: {
-  showId: number;
-  season: number;
-  number: number;
-  name: string | null;
-  airdate: string | null;
-  runtime: number | null;
-}): Promise<number> {
-  const { data, error } = await supabase.rpc('admin_add_episode', {
-    p_show_id: input.showId,
-    p_season: input.season,
-    p_number: input.number,
-    p_name: input.name,
-    p_airdate: input.airdate,
-    p_runtime: input.runtime,
-    p_episode_type: 'regular',
-  });
-  if (error) throw new Error(error.message);
-  return data as number;
-}
-
-export async function addEpisode(input: NewEpisodeInput): Promise<number> {
-  const { data, error } = await supabase.rpc('admin_add_episode', {
-    p_show_id: input.show_id,
-    p_season: input.season,
-    p_number: input.number,
-    p_name: input.name,
-    p_airdate: input.airdate,
-    p_runtime: input.runtime,
-    p_episode_type: input.episode_type,
-  });
-  if (error) throw new Error(error.message);
-  return data as number;
-}
-
-/** Traduce el error de la base de datos a algo que se entienda, sin perder el detalle. */
+/** Traduce el error de la base de datos a una frase en español que diga qué hacer. Nunca enseña texto técnico. */
 export function explicarError(error: unknown): string {
-  const e = error as { message?: unknown; details?: unknown; hint?: unknown } | null;
+  const e = error as { message?: unknown; details?: unknown; code?: unknown } | null;
   const texto =
     error instanceof Error
       ? error.message
@@ -288,24 +249,29 @@ export function explicarError(error: unknown): string {
         : typeof error === 'string'
           ? error
           : '';
-  const t = texto.toLowerCase();
-  if (!texto) return 'Error desconocido.';
-  if (t.includes('failed to fetch') || t.includes('network')) return 'Sin conexión con el servidor. Revisa internet y vuelve a probar.';
+  const t = `${typeof e?.code === 'string' ? e.code : ''} ${texto}`.toLowerCase();
+  if (t.includes('statement timeout') || t.includes('57014')) return 'El servidor ha tardado demasiado. Espera unos segundos y pulsa otra vez.';
+  if (t.includes('pgrst202') || t.includes('could not find the function')) return 'Falta aplicar en la base de datos los cambios de la versión 8. Hasta entonces no se puede guardar.';
+  if (t.includes('failed to fetch') || t.includes('network') || t.includes('load failed')) return 'Sin conexión con el servidor. Revisa internet y vuelve a probar.';
   if (t.includes('jwt') || t.includes('not authenticated') || t.includes('401')) return 'La sesión ha caducado. Sal y vuelve a entrar en tu cuenta.';
   if (t.includes('solo') && t.includes('admin')) return 'Esta cuenta no tiene permiso de administración.';
-  if (t.includes('row-level security') || t.includes('permission denied')) return 'Esta cuenta no tiene permiso para guardar episodios.';
-  if (t.includes('invalid input syntax for type date')) return 'La fecha no es válida.';
-  if (t.includes('violates check constraint')) return 'El tipo de episodio elegido no es válido.';
+  if (t.includes('row-level security') || t.includes('permission denied')) return 'Esta cuenta no tiene permiso para guardar esto. Entra con la cuenta de administración.';
+  if (t.includes('invalid input syntax for type date')) return 'La fecha no es válida. Corrígela o déjala vacía.';
+  if (t.includes('out of range') || t.includes('invalid input syntax')) return 'Alguno de los números no es válido. Revísalos y vuelve a guardar.';
+  if (t.includes('duplicate key') || t.includes('23505')) return 'Ya existe uno igual. Cambia el número o el nombre.';
+  if (t.includes('violates check constraint')) return 'Alguno de los datos elegidos no es válido. Revísalos y vuelve a guardar.';
   if (t.includes('foreign key')) return 'La serie ya no existe en el catálogo.';
-  return texto;
+  // Los avisos propios de la base de datos ya vienen en español.
+  if (texto && /[áéíóúñ¿¡]|\b(la|el|una?|no|ya|esa?|esta?|serie|carpeta|episodio|temporada|sesión)\b/i.test(texto) && !/\b(the|of|error:|column|relation|function|value|violates|null)\b/i.test(texto)) return texto;
+  return 'No se ha podido completar. Vuelve a intentarlo dentro de un momento.';
 }
 
-export type ResultadoEpisodio = { id: number; existia: boolean };
+export type ResultadoEpisodio = { existia: boolean; episodio: Episode };
 
 /**
- * Guarda un episodio nuevo. Si esa serie ya tiene ese número en esa temporada
- * (por ejemplo, el que trae TVMaze), actualiza ese mismo en vez de crear una copia
- * que luego quedaría escondida.
+ * Guarda un episodio en una sola llamada. Si la serie ya tiene ese número en esa temporada
+ * (por ejemplo, el que trae TVMaze), actualiza ese mismo en vez de crear una copia.
+ * Título, fecha y duración son opcionales.
  */
 export async function guardarEpisodioNuevo(input: {
   showId: number;
@@ -317,61 +283,20 @@ export async function guardarEpisodioNuevo(input: {
   role_override?: EpisodeRole | null;
   special_tag?: SpecialTag;
 }): Promise<ResultadoEpisodio> {
-  const { data: previos, error: errorPrevio } = await supabase
-    .from('episodes')
-    .select('tvmaze_episode_id, name, airdate, runtime')
-    .eq('show_id', input.showId)
-    .eq('season', input.season)
-    .eq('number', input.number)
-    .order('tvmaze_episode_id', { ascending: false });
-  if (errorPrevio) throw new Error(explicarError(errorPrevio));
-
-  const nombre = input.name?.trim() || null;
-  const previo = (previos ?? [])[0] as { tvmaze_episode_id: number; name: string | null; airdate: string | null; runtime: number | null } | undefined;
-
-  if (previo) {
-    const patch: EpisodePatch = {
-      name: nombre ?? previo.name,
-      airdate: input.airdate ?? previo.airdate,
-      runtime: input.runtime ?? previo.runtime,
-    };
-    if (input.role_override !== undefined) patch.role_override = input.role_override;
-    if (input.special_tag !== undefined) patch.special_tag = input.special_tag;
-    try {
-      await updateEpisode(previo.tvmaze_episode_id, patch);
-    } catch (e) {
-      throw new Error(explicarError(e));
-    }
-    return { id: previo.tvmaze_episode_id, existia: true };
-  }
-
-  const { data, error } = await supabase.rpc('admin_add_episode', {
+  const { data, error } = await supabase.rpc('admin_guardar_episodio', {
     p_show_id: input.showId,
     p_season: input.season,
     p_number: input.number,
-    p_name: nombre,
-    p_airdate: input.airdate,
+    p_name: input.name?.trim() || null,
+    p_airdate: input.airdate || null,
     p_runtime: input.runtime,
-    p_episode_type: 'regular',
+    p_role: input.role_override && input.role_override !== 'regular' ? input.role_override : null,
+    p_tag: input.special_tag ?? null,
   });
   if (error) throw new Error(explicarError(error));
-  const id = Number(data);
-  if (!Number.isFinite(id)) throw new Error('El servidor no devolvió el episodio creado.');
-
-  if ((input.role_override && input.role_override !== 'regular') || input.special_tag) {
-    try {
-      await updateEpisode(id, {
-        name: nombre,
-        airdate: input.airdate,
-        runtime: input.runtime,
-        role_override: input.role_override ?? null,
-        special_tag: input.special_tag ?? null,
-      });
-    } catch (e) {
-      throw new Error(`El episodio se creó, pero no se pudo guardar su tipo: ${explicarError(e)}`);
-    }
-  }
-  return { id, existia: false };
+  const r = data as ResultadoEpisodio | null;
+  if (!r?.episodio) throw new Error('El servidor no ha confirmado el episodio. Vuelve a intentarlo.');
+  return r;
 }
 
 export async function deleteEpisode(episodeId: number): Promise<void> {

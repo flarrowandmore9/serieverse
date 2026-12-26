@@ -1,6 +1,6 @@
 import Capa from '@/components/Capa';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { ChevronDown, Pencil, Trash2, X } from 'lucide-react';
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { ChevronDown, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { useAsyncData } from '@/hooks/useAsyncData';
 import {
   deleteEpisode,
@@ -12,14 +12,18 @@ import {
 } from '@/lib/admin';
 import { formatDate } from '@/lib/format';
 import { avisar } from '@/lib/animaciones';
-import { SPECIAL_TAG_LABELS, SPECIAL_TAG_STYLES } from '@/lib/catalog';
+import { SPECIAL_TAG_LABELS, SPECIAL_TAG_STYLES, olvidarCalendario } from '@/lib/catalog';
 import type { Episode, EpisodeRole, SpecialTag } from '@/lib/types';
 
 type AdminEpisodeEditorProps = {
   show: { id: number; title: string };
   episodes: Episode[];
-  onChanged: () => void;
+  /** Episodio añadido o cambiado: se ve al momento, sin volver a cargar la ficha. */
+  onEpisodio: (episodio: Episode) => void;
+  onBorrado: (episodioId: number) => void;
   openAddSignal?: number;
+  /** Lo que va debajo de la última temporada. */
+  children?: ReactNode;
 };
 
 type SeasonNoteMap = Record<string, string>;
@@ -83,6 +87,9 @@ const SPECIAL_TAG_OPTIONS: { value: '' | NonNullable<SpecialTag>; label: string 
 const inputClass =
   'w-full rounded-xl border border-slate-200 bg-pastel-cream px-3 py-2 text-sm text-slate-900 focus:border-pastel-accent focus:outline-none focus:ring-2 focus:ring-pastel-accent/30 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100';
 
+const BOTON_ANADIR =
+  'inline-flex items-center gap-1.5 rounded-xl border border-dashed border-pastel-mauveDot px-3.5 py-2 text-xs font-bold text-pastel-mauveInk transition hover:bg-pastel-mauve/50 dark:border-pastel-mauveDot/40 dark:text-pastel-mauveInkDark dark:hover:bg-pastel-mauveDark';
+
 function parseJsonMap<T extends Record<string, any>>(raw: string | undefined | null): T {
   if (!raw) return {} as T;
   try {
@@ -96,8 +103,10 @@ function parseJsonMap<T extends Record<string, any>>(raw: string | undefined | n
 export default function AdminEpisodeEditor({
   show,
   episodes,
-  onChanged,
+  onEpisodio,
+  onBorrado,
   openAddSignal = 0,
+  children,
 }: AdminEpisodeEditorProps) {
   const settingsState = useAsyncData(() => fetchAppSettings(), [show.id]);
 
@@ -174,13 +183,16 @@ export default function AdminEpisodeEditor({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const ultimaTemporada = seasons.length > 0 ? seasons[seasons.length - 1][0] : 0;
+  const siguienteNumero = (temporada: number) =>
+    Math.max(0, ...(seasons.find(([s]) => s === temporada)?.[1] ?? []).map((ep) => Number(ep.number) || 0)) + 1;
+  // El número de episodio se propone solo hasta que se escribe otro a mano.
+  const [numeroTocado, setNumeroTocado] = useState(false);
+
   const openAddEpisodeModal = (presetSeason?: number) => {
-    const defaultSeason = presetSeason ?? (seasons.length > 0 ? seasons[seasons.length - 1][0] : 1);
-    const seasonEpisodes = seasons.find(([s]) => s === defaultSeason)?.[1] ?? [];
-    const nextEpNum =
-      seasonEpisodes.length > 0
-        ? Math.max(...seasonEpisodes.map((ep) => Number(ep.number) || 0)) + 1
-        : 1;
+    const defaultSeason = presetSeason ?? Math.max(1, ultimaTemporada);
+    const nextEpNum = siguienteNumero(defaultSeason);
+    setNumeroTocado(false);
 
     setEditingId(null);
     setEditingSeasonNum(null);
@@ -279,8 +291,7 @@ export default function AdminEpisodeEditor({
 
       await upsertAppSetting(SPAIN_PREMIERES_KEY, JSON.stringify(nextPremieres));
       setEditingSeasonNum(null);
-      await settingsState.reload();
-      onChanged();
+      settingsState.reload();
     } catch (e) {
       setError(`No se pudo guardar la información de la temporada. ${explicarError(e)}`);
     } finally {
@@ -301,8 +312,7 @@ export default function AdminEpisodeEditor({
         setEsPremiereDate('');
         setEsPlatform('');
       }
-      await settingsState.reload();
-      onChanged();
+      settingsState.reload();
     } catch {
       setError('No se pudo eliminar el estreno en España.');
     } finally {
@@ -315,15 +325,17 @@ export default function AdminEpisodeEditor({
     setSaving(true);
     setError(null);
     try {
-      await updateEpisode(episode.tvmaze_episode_id, {
+      const cambios = {
         name: name.trim() || null,
         airdate: airdate || null,
         runtime: runtime.trim() ? Number(runtime) : null,
         role_override: role,
         special_tag: specialTag || null,
-      });
+      };
+      await updateEpisode(episode.tvmaze_episode_id, cambios);
       setEditingId(null);
-      onChanged();
+      olvidarCalendario();
+      onEpisodio({ ...episode, ...cambios });
     } catch (e) {
       setError(`No se pudo guardar el episodio. ${explicarError(e)}`);
     } finally {
@@ -336,7 +348,8 @@ export default function AdminEpisodeEditor({
     setError(null);
     try {
       await deleteEpisode(episode.tvmaze_episode_id);
-      onChanged();
+      olvidarCalendario();
+      onBorrado(episode.tvmaze_episode_id);
     } catch (e) {
       setError(`No se pudo eliminar el episodio. ${explicarError(e)}`);
     }
@@ -355,6 +368,12 @@ export default function AdminEpisodeEditor({
       return;
     }
 
+    const minutos = newEpRuntime.trim() ? Number(newEpRuntime) : null;
+    if (minutos !== null && (!Number.isInteger(minutos) || minutos < 1 || minutos > 1000)) {
+      setError('La duración va en minutos, entre 1 y 1000. También puedes dejarla vacía.');
+      return;
+    }
+
     setSaving(true);
     setError(null);
     try {
@@ -362,9 +381,9 @@ export default function AdminEpisodeEditor({
         showId: show.id,
         season: seasonNum,
         number: epNum,
-        name: newEpName.trim() || `Episodio ${epNum}`,
+        name: newEpName.trim() || null,
         airdate: newEpAirdate || null,
-        runtime: newEpRuntime.trim() ? Number(newEpRuntime) : null,
+        runtime: minutos,
         role_override: newEpRole,
         special_tag: newEpSpecialTag || null,
       });
@@ -374,9 +393,10 @@ export default function AdminEpisodeEditor({
           : `Guardado: T${seasonNum} · E${epNum}`,
       );
 
+      olvidarCalendario();
+      onEpisodio(resultado.episodio);
       setShowAddModal(false);
       setOpenSeason(seasonNum);
-      onChanged();
     } catch (e) {
       setError(`No se pudo añadir el episodio. ${explicarError(e)}`);
     } finally {
@@ -424,7 +444,11 @@ export default function AdminEpisodeEditor({
                     min={1}
                     required
                     value={newSeason}
-                    onChange={(e) => setNewSeason(e.target.value)}
+                    onChange={(e) => {
+                      setNewSeason(e.target.value);
+                      const t = Number(e.target.value);
+                      if (!numeroTocado && Number.isInteger(t) && t > 0) setNewEpNumber(String(siguienteNumero(t)));
+                    }}
                     placeholder="Ej: 1"
                     className={inputClass}
                   />
@@ -436,7 +460,10 @@ export default function AdminEpisodeEditor({
                     min={1}
                     required
                     value={newEpNumber}
-                    onChange={(e) => setNewEpNumber(e.target.value)}
+                    onChange={(e) => {
+                      setNumeroTocado(true);
+                      setNewEpNumber(e.target.value);
+                    }}
                     placeholder="Ej: 1"
                     className={inputClass}
                   />
@@ -542,7 +569,7 @@ export default function AdminEpisodeEditor({
 
       {seasons.length === 0 ? (
         <p className="text-sm text-slate-500">
-          Todavía no hay temporadas ni episodios cargados para esta serie. Pulsa <strong>Añadir episodio</strong> para crear la primera temporada.
+          Todavía no hay temporadas ni episodios cargados para esta serie.
         </p>
       ) : (
         seasons.map(([season, list]) => {
@@ -554,7 +581,7 @@ export default function AdminEpisodeEditor({
           const seasonPremieres = premiereMatchesBySeason.get(season) ?? [];
 
           const noteBanner = noteText ? (
-            <div className="border-t border-slate-200 bg-violet-100/80 px-4 py-2.5 text-xs font-semibold text-violet-900 dark:border-slate-700 dark:bg-violet-900/50 dark:text-violet-100">
+            <div className="border-t border-slate-200 bg-pastel-mauve/80 px-4 py-2.5 text-xs font-semibold text-pastel-mauveInk dark:border-slate-700 dark:bg-pastel-mauveDark dark:text-pastel-mauveInkDark">
               {noteText}
             </div>
           ) : null;
@@ -632,7 +659,7 @@ export default function AdminEpisodeEditor({
                         <div className="min-w-0">
                           <p className="truncate text-xs font-bold text-slate-900 dark:text-white">
                             <span className="mr-1.5 text-pastel-accent">E{episode.number}</span>
-                            {episode.name ?? 'Sin título'}
+                            {episode.name ?? `Episodio ${episode.number}`}
                             {roleOption?.badgeClass && (
                               <span className={`ml-2 inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${roleOption.badgeClass}`}>
                                 {roleOption.label}
@@ -714,7 +741,7 @@ export default function AdminEpisodeEditor({
                       {seasonPremieres.map((match) => (
                         <div
                           key={`${match.dateIso}-${match.indexInDay}`}
-                          className="flex items-center justify-between gap-2 rounded-xl bg-violet-100/90 px-3 py-2 text-xs text-violet-900 dark:bg-violet-900/50 dark:text-violet-100"
+                          className="flex items-center justify-between gap-2 rounded-xl bg-pastel-mauve/90 px-3 py-2 text-xs text-pastel-mauveInk dark:bg-pastel-mauveDark dark:text-pastel-mauveInkDark"
                         >
                           <p className="font-semibold">
                             Estreno en España: <span className="font-bold">{formatDate(match.dateIso)}</span>
@@ -725,7 +752,7 @@ export default function AdminEpisodeEditor({
                             disabled={savingSeason}
                             onClick={() => handleDeletePremiere(match)}
                             aria-label="Eliminar estreno en España de esta temporada"
-                            className="rounded-lg p-1 text-violet-800 transition hover:bg-violet-200/70 dark:text-violet-200 dark:hover:bg-violet-800/60"
+                            className="rounded-lg p-1 text-pastel-mauveInk transition hover:bg-pastel-mauveDot/40 dark:text-pastel-mauveInkDark dark:hover:bg-pastel-mauveDot/30"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -834,6 +861,19 @@ export default function AdminEpisodeEditor({
           );
         })
       )}
+      <div className="flex flex-wrap gap-2">
+        {seasons.length > 0 && (
+          <button type="button" onClick={() => openAddEpisodeModal()} className={BOTON_ANADIR}>
+            <Plus className="h-3.5 w-3.5" />
+            Añadir episodio
+          </button>
+        )}
+        <button type="button" onClick={() => openAddEpisodeModal(ultimaTemporada + 1)} className={BOTON_ANADIR}>
+          <Plus className="h-3.5 w-3.5" />
+          Añadir temporada {ultimaTemporada + 1}
+        </button>
+      </div>
+      {children}
     </div>
   );
 }

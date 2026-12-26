@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { leerApk, textoApk } from '@/lib/apk';
 import { Check, CheckCircle2, Download, Monitor, Smartphone, Tablet } from 'lucide-react';
 import Modal from '@/components/Modal';
 import { useInstallPrompt } from '@/hooks/useInstallPrompt';
@@ -56,7 +57,18 @@ export default function InstallSheet({ onClose }: InstallSheetProps) {
   const { canPrompt, installed, promptInstall } = useInstallPrompt();
   const ajustes = useAppSettings();
   const apkUrl = (ajustes.apk_url ?? '').trim();
-  const apkInfo = (ajustes.apk_info ?? '').trim();
+  // Lo que pone el botón sale del propio archivo enlazado, no de un texto escrito a mano.
+  const [apkInfo, setApkInfo] = useState('');
+  useEffect(() => {
+    if (!apkUrl || EN_EL_APK) return;
+    let vivo = true;
+    leerApk(apkUrl)
+      .then((d) => vivo && setApkInfo(textoApk(d)))
+      .catch(() => undefined);
+    return () => {
+      vivo = false;
+    };
+  }, [apkUrl]);
   const [message, setMessage] = useState<string | null>(null);
   const current = useMemo(detectPlatform, []);
   const order: Platform[] = [current, ...(['ios', 'android', 'desktop'] as Platform[]).filter((p) => p !== current)];

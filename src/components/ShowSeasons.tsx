@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { Check, ChevronDown, Plus, Trash2 } from 'lucide-react';
 import { vibrar } from '@/lib/animaciones';
 import EpisodeSynopsis from '@/components/EpisodeSynopsis';
@@ -19,6 +19,10 @@ type ShowSeasonsProps = {
   episodes: Episode[];
   watched?: Set<number>;
   onToggleWatched?: (episodeIds: number[], watched: boolean) => void;
+  /** Temporada y episodio por los que se abre (al llegar desde un widget). */
+  inicio?: { temporada: number; episodio: number } | null;
+  /** Lo que va debajo de la última temporada. */
+  children?: ReactNode;
 };
 
 type SpainPremiereEntry = {
@@ -70,7 +74,7 @@ function parseJsonMap<T extends Record<string, any>>(raw: string | undefined | n
   }
 }
 
-export default function ShowSeasons({ showId, tmdbId, showRef, episodes, watched, onToggleWatched }: ShowSeasonsProps) {
+export default function ShowSeasons({ showId, tmdbId, showRef, episodes, watched, onToggleWatched, inicio, children }: ShowSeasonsProps) {
   const today = toIsoDate(new Date());
   // Sinopsis que aún no están en la base de datos: se piden a TMDB al abrir la temporada.
   const [fallbackOverviews, setFallbackOverviews] = useState<Record<string, Synopsis>>({});
@@ -87,7 +91,21 @@ export default function ShowSeasons({ showId, tmdbId, showRef, episodes, watched
     return [...grouped.entries()].sort(([a], [b]) => a - b);
   }, [episodes]);
 
-  const [openSeason, setOpenSeason] = useState<number | null>(null);
+  const [openSeason, setOpenSeason] = useState<number | null>(inicio?.temporada ?? null);
+  const caja = useRef<HTMLDivElement>(null);
+  const llegado = useRef(false);
+  useEffect(() => {
+    if (!inicio || llegado.current) return;
+    const fila = caja.current?.querySelector(`[data-ep="${inicio.temporada}-${inicio.episodio}"]`);
+    if (!fila) return;
+    llegado.current = true;
+    // Tras el despliegue de la temporada, el episodio queda a la vista y brilla un momento.
+    const t = window.setTimeout(() => {
+      fila.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      fila.classList.add('sv-luz');
+    }, 450);
+    return () => window.clearTimeout(t);
+  }, [inicio, episodes]);
   const [editingSeason, setEditingSeason] = useState<number | null>(null);
   const [dateInput, setDateInput] = useState<string>('');
   const [platformInput, setPlatformInput] = useState<string>('');
@@ -244,12 +262,9 @@ export default function ShowSeasons({ showId, tmdbId, showRef, episodes, watched
     };
   }, [openSeason, tmdbId, showRef, episodes]);
 
-  if (seasons.length === 0) {
-    return <p className="text-sm text-slate-500">Todavía no hay episodios cargados para esta serie.</p>;
-  }
-
   return (
-    <div className="space-y-4 rounded-2xl border border-pastel-accent/25 bg-pastel-cream/60 p-4 dark:bg-slate-800/60">
+    <div ref={caja} className="space-y-4 rounded-2xl border border-pastel-accent/25 bg-pastel-cream/60 p-4 dark:bg-slate-800/60">
+      {seasons.length === 0 && <p className="text-sm text-slate-500">Todavía no hay episodios cargados para esta serie.</p>}
       {seasons.map(([season, list]) => {
         const isOpen = openSeason === season;
         const key = showId ? `${showId}-${season}` : '';
@@ -268,7 +283,7 @@ export default function ShowSeasons({ showId, tmdbId, showRef, episodes, watched
         const position = key && seasonNotePositionsMap[key] === 'before' ? 'before' : 'after';
 
         const noteBanner = hasCustomNote ? (
-          <div className="border-t border-slate-200 bg-violet-100/80 px-4 py-2.5 text-xs font-semibold text-violet-900 dark:border-slate-700 dark:bg-violet-900/50 dark:text-violet-100">
+          <div className="border-t border-slate-200 bg-pastel-mauve/80 px-4 py-2.5 text-xs font-semibold text-pastel-mauveInk dark:border-slate-700 dark:bg-pastel-mauveDark dark:text-pastel-mauveInkDark">
             {seasonNote}
           </div>
         ) : null;
@@ -294,7 +309,7 @@ export default function ShowSeasons({ showId, tmdbId, showRef, episodes, watched
               const synopsis = best?.text ?? null;
               const synopsisLang = best?.lang ?? null;
               return (
-                <li key={episode.tvmaze_episode_id} style={{ '--i': i } as CSSProperties} className="sv-ep flex gap-3 px-4 py-2.5 text-sm">
+                <li key={episode.tvmaze_episode_id} data-ep={`${episode.season}-${episode.number}`} style={{ '--i': i } as CSSProperties} className="sv-ep flex gap-3 px-4 py-2.5 text-sm">
                   {onToggleWatched && (
                     <button
                       type="button"
@@ -324,7 +339,7 @@ export default function ShowSeasons({ showId, tmdbId, showRef, episodes, watched
                     <div className="flex items-start justify-between gap-3">
                       <div className={`min-w-0 text-xs font-bold transition-colors duration-300 ${isSeen ? 'text-slate-500 dark:text-slate-400' : 'text-slate-900 dark:text-white'}`}>
                         <span className="mr-1.5 font-bold text-pastel-accent">E{episode.number}</span>
-                        <span className={isSeen ? 'line-through decoration-slate-300 dark:decoration-slate-600' : ''}>{episode.name_es ?? episode.name ?? 'Sin título'}</span>
+                        <span className={isSeen ? 'line-through decoration-slate-300 dark:decoration-slate-600' : ''}>{episode.name_es ?? episode.name ?? `Episodio ${episode.number}`}</span>
                         {showRoleBadge && (
                           <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${ROLE_STYLES[role]}`}>{ROLE_LABELS[role]}</span>
                         )}
@@ -397,7 +412,7 @@ export default function ShowSeasons({ showId, tmdbId, showRef, episodes, watched
                       seasonPremieres.map((match) => (
                         <div
                           key={`${match.dateIso}-${match.indexInDay}`}
-                          className="flex items-center justify-between gap-2 rounded-xl bg-violet-100/90 px-3 py-2 text-xs text-violet-900 dark:bg-violet-900/50 dark:text-violet-100"
+                          className="flex items-center justify-between gap-2 rounded-xl bg-pastel-mauve/90 px-3 py-2 text-xs text-pastel-mauveInk dark:bg-pastel-mauveDark dark:text-pastel-mauveInkDark"
                         >
                           <p className="font-semibold">
                             Estreno en España: <span className="font-bold">{formatDate(match.dateIso)}</span>
@@ -409,7 +424,7 @@ export default function ShowSeasons({ showId, tmdbId, showRef, episodes, watched
                               disabled={saving}
                               onClick={() => handleDeletePremiere(match)}
                               aria-label="Eliminar estreno en España de esta temporada"
-                              className="rounded-lg p-1 text-violet-800 transition hover:bg-violet-200/70 dark:text-violet-200 dark:hover:bg-violet-800/60"
+                              className="rounded-lg p-1 text-pastel-mauveInk transition hover:bg-pastel-mauveDot/40 dark:text-pastel-mauveInkDark dark:hover:bg-pastel-mauveDot/30"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
@@ -420,8 +435,8 @@ export default function ShowSeasons({ showId, tmdbId, showRef, episodes, watched
                     {isAdmin && showId && (
                       <div>
                         {editingSeason === season ? (
-                          <form onSubmit={(e) => handleSaveSeasonPremiere(e, season)} className="space-y-2 rounded-xl border border-violet-200 bg-white p-3 dark:border-violet-800 dark:bg-slate-900">
-                            <p className="text-[11px] font-bold text-violet-900 dark:text-violet-200">
+                          <form onSubmit={(e) => handleSaveSeasonPremiere(e, season)} className="space-y-2 rounded-xl border border-pastel-mauveDot/50 bg-white p-3 dark:border-pastel-mauveDot/40 dark:bg-slate-900">
+                            <p className="text-[11px] font-bold text-pastel-mauveInk dark:text-pastel-mauveInkDark">
                               Estreno en España · Temporada {season}
                             </p>
                             <div className="grid gap-2 sm:grid-cols-2">
@@ -457,7 +472,7 @@ export default function ShowSeasons({ showId, tmdbId, showRef, episodes, watched
                               <button
                                 type="submit"
                                 disabled={saving}
-                                className="rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-violet-700 disabled:opacity-60"
+                                className="rounded-lg bg-pastel-accent px-3 py-1.5 text-xs font-bold text-white transition hover:bg-pastel-accentHover disabled:opacity-60"
                               >
                                 {saving ? 'Guardando...' : 'Guardar'}
                               </button>
@@ -467,7 +482,7 @@ export default function ShowSeasons({ showId, tmdbId, showRef, episodes, watched
                           <button
                             type="button"
                             onClick={() => setEditingSeason(season)}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-violet-300 px-2.5 py-1.5 text-[11px] font-bold text-violet-800 transition hover:bg-violet-100/60 dark:border-violet-700 dark:text-violet-200 dark:hover:bg-violet-900/40"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-pastel-mauveDot px-2.5 py-1.5 text-[11px] font-bold text-pastel-mauveInk transition hover:bg-pastel-mauve/50 dark:border-pastel-mauveDot/40 dark:text-pastel-mauveInkDark dark:hover:bg-pastel-mauveDark"
                           >
                             <Plus className="h-3.5 w-3.5" />
                             {seasonPremieres.length > 0 ? 'Editar estreno en España' : 'Añadir estreno en España'}
@@ -482,6 +497,7 @@ export default function ShowSeasons({ showId, tmdbId, showRef, episodes, watched
           </div>
         );
       })}
+      {children}
     </div>
   );
 }

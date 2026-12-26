@@ -1,7 +1,7 @@
 import { useState, useEffect, type CSSProperties } from 'react';
 import { Star } from 'lucide-react';
 import ListToggle from '@/components/ListToggle';
-import { extractShowExtras, genresEs } from '@/lib/format';
+import { extractShowExtras, genresEs, nombreTipoSerie } from '@/lib/format';
 import Cartel from '@/components/Cartel';
 import type { ShowListItem } from '@/lib/types';
 
@@ -15,15 +15,6 @@ type ShowCardProps = {
 
 // Sin desenfoque: con decenas de fichas a la vez, el desenfoque es lo que más frena el móvil.
 const CAPSULE = 'rounded-lg bg-slate-900/75 px-2.5 py-1 text-[11px] font-bold text-white shadow-sm';
-
-const showTypeLabels: Record<string, string> = {
-  SpinOff: 'Spin-off',
-  Reboot: 'Reboot',
-  Secuela: 'Secuela',
-  Precuela: 'Precuela',
-  Anthology: 'Antología',
-  Miniseries: 'Miniserie',
-};
 
 export default function ShowCard({ show, onOpen, onRequireLogin, orden = 0 }: ShowCardProps) {
   const platform =
@@ -47,7 +38,7 @@ export default function ShowCard({ show, onOpen, onRequireLogin, orden = 0 }: Sh
 
   const extracted = extractShowExtras(show.synopsis_es);
   const rawShowType = extracted.showType ?? show.show_type ?? customData.show_type;
-  const showType = rawShowType ? (showTypeLabels[rawShowType] ?? rawShowType) : null;
+  const showType = nombreTipoSerie(rawShowType);
   const franchise = extracted.franchise ?? show.franchise ?? customData.franchise;
 
   const genresText = genresEs(show.genres) ?? 'Sin género';

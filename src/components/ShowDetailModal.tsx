@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Eye, Info, Layers, Pencil, Play, Plus, Sparkles, Star } from 'lucide-react';
+import { Check, Eye, Info, Layers, Pencil, Play, Plus, Star } from 'lucide-react';
 import TrailerModal from '@/components/TrailerModal';
 import ActorModal from '@/components/ActorModal';
 import { fetchWatchedIds, onWatchedChange, setWatched } from '@/lib/watched';
-import { genresEs, toIsoDate } from '@/lib/format';
+import { genresEs, nombreTipoSerie, toIsoDate } from '@/lib/format';
 import Modal from '@/components/Modal';
 import Cartel from '@/components/Cartel';
 import { useMarcaDeslizante } from '@/hooks/useMarcaDeslizante';
@@ -16,8 +16,8 @@ import EditShowForm from '@/components/EditShowForm';
 import { ErrorState, LoadingState } from '@/components/PageStates';
 import { useAuth } from '@/context/AuthContext';
 import { useAsyncData } from '@/hooks/useAsyncData';
-import { fetchEpisodes, fetchShow } from '@/lib/catalog';
-import type { Show } from '@/lib/types';
+import { dedupeEpisodes, fetchEpisodes, fetchShow } from '@/lib/catalog';
+import type { Episode, Show } from '@/lib/types';
 import { extractShowExtras, formatDate, formatPlatforms, statusLabel } from '@/lib/format';
 
 type ShowDetailModalProps = {
@@ -25,53 +25,72 @@ type ShowDetailModalProps = {
   onClose: () => void;
   onRequireLogin: () => void;
   onOpenShow?: (showId: number) => void;
+  /** Al llegar desde un widget: abre Temporadas por ese episodio. */
+  inicio?: { temporada: number; episodio: number } | null;
 };
 
-const showTypeLabels: Record<string, string> = {
-  SpinOff: 'Spin-off',
-  Reboot: 'Reboot',
-  Secuela: 'Secuela',
-  Precuela: 'Precuela',
-  Anthology: 'Antología',
-  Miniseries: 'Miniserie',
-};
-
-export default function ShowDetailModal({ showId, onClose, onRequireLogin, onOpenShow }: ShowDetailModalProps) {
+export default function ShowDetailModal({ showId, onClose, onRequireLogin, onOpenShow, inicio = null }: ShowDetailModalProps) {
   const { isAdmin } = useAuth();
   const [editing, setEditing] = useState(false);
-  const [activeTab, setActiveTab] = useState<'info' | 'seasons' | 'extras'>('info');
+  const [activeTab, setActiveTab] = useState<'info' | 'seasons'>(inicio ? 'seasons' : 'info');
   // Al cambiar de pestaña, el subrayado se desliza y el contenido entra desde su lado.
   const [tabMovida, setTabMovida] = useState(false);
   const pestanas = useRef<HTMLDivElement>(null);
   const subrayado = useRef<HTMLSpanElement>(null);
-  const cambiarTab = (t: 'info' | 'seasons' | 'extras') => {
+  const cambiarTab = (t: 'info' | 'seasons') => {
     setTabMovida(true);
     setActiveTab(t);
   };
   const [openAddEpisodeSignal, setOpenAddEpisodeSignal] = useState(0);
   const [trailerOpen, setTrailerOpen] = useState(false);
+  const [trailerFallido, setTrailerFallido] = useState<string | null>(null);
+  const trailersFallidos = useRef<Set<string>>(new Set());
+  // La ventana del tráiler del móvil avisa si YouTube no deja ver el vídeo fuera de su web.
+  useEffect(() => {
+    window.trailerBloqueado = (clave: string) => {
+      setTrailerFallido(clave);
+      setTrailerOpen(true);
+    };
+    return () => {
+      window.trailerBloqueado = undefined;
+    };
+  }, []);
   const [actor, setActor] = useState<{ name: string; image: string } | null>(null);
   const [adminEditing, setAdminEditing] = useState(false);
   const [watched, setWatchedState] = useState<Set<number>>(new Set());
-  const [watchError, setWatchError] = useState<string | null>(null);
+  const [watchError, setWatchError] = useState<{ texto: string; reintentar: () => void } | null>(null);
 
+  // La ficha sale en cuanto llega; los episodios (en las series diarias son cientos), por su lado.
   const detail = useAsyncData(async () => {
-    const [show, episodes] = await Promise.all([fetchShow(showId), fetchEpisodes(showId)]);
+    const show = await fetchShow(showId);
     if (!show) throw new Error('not-found');
-    return { show, episodes };
+    return show;
   }, [showId]);
+  const episodios = useAsyncData(() => fetchEpisodes(showId), [showId]);
+  const listaEpisodios = useMemo(() => episodios.data ?? [], [episodios.data]);
+  const ponerEpisodio = (ep: Episode) =>
+    episodios.mutate((prev) =>
+      dedupeEpisodes([...(prev ?? []).filter((e) => e.tvmaze_episode_id !== ep.tvmaze_episode_id), ep]).sort(
+        (a, b) => a.season - b.season || a.number - b.number,
+      ),
+    );
+  const quitarEpisodio = (id: number) => episodios.mutate((prev) => (prev ?? []).filter((e) => e.tvmaze_episode_id !== id));
 
-  const show = detail.data?.show ?? null;
+  const show = detail.data;
   // Especiales: aparte, para que un fallo aquí no impida ver la serie.
   const especiales = useAsyncData(() => fetchEspeciales(showId), [showId]);
   const listaEspeciales = especiales.data ?? [];
-  const verEspeciales = isAdmin || listaEspeciales.length > 0;
-  useMarcaDeslizante(pestanas, subrayado, '[aria-selected="true"]', `${activeTab}|${Boolean(detail.data)}|${editing}|${verEspeciales}`);
+  useMarcaDeslizante(pestanas, subrayado, '[aria-selected="true"]', `${activeTab}|${Boolean(detail.data)}|${editing}`);
 
+  // Mientras haya algo guardándose no se pisa lo que ya se ve marcado.
+  const guardando = useRef(0);
   const loadWatched = useCallback(() => {
+    if (guardando.current) return;
     fetchWatchedIds(showId)
-      .then(setWatchedState)
-      .catch(() => setWatchedState(new Set()));
+      .then((ids) => {
+        if (!guardando.current) setWatchedState(ids);
+      })
+      .catch(() => undefined);
   }, [showId]);
   useEffect(() => {
     loadWatched();
@@ -80,23 +99,31 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin, onOpe
 
   const today = toIsoDate(new Date());
   const airedIds = useMemo(
-    () => (detail.data?.episodes ?? []).filter((e) => e.airdate && e.airdate <= today && e.season > 0).map((e) => e.tvmaze_episode_id),
-    [detail.data, today],
+    () => listaEpisodios.filter((e) => e.airdate && e.airdate <= today && e.season > 0).map((e) => e.tvmaze_episode_id),
+    [listaEpisodios, today],
   );
   const seriesDone = airedIds.length > 0 && airedIds.every((id) => watched.has(id));
 
   const toggleWatched = async (ids: number[], value: boolean) => {
     setWatchError(null);
     // Se ve al momento; si falla, se vuelve atrás.
-    const before = watched;
-    const next = new Set(watched);
-    ids.forEach((id) => (value ? next.add(id) : next.delete(id)));
-    setWatchedState(next);
+    const cambian = ids.filter((id) => watched.has(id) !== value);
+    const poner = (lista: number[], v: boolean) =>
+      setWatchedState((antes) => {
+        const s = new Set(antes);
+        lista.forEach((id) => (v ? s.add(id) : s.delete(id)));
+        return s;
+      });
+    poner(ids, value);
+    guardando.current += 1;
     try {
       await setWatched(ids, value);
     } catch {
-      setWatchedState(before);
-      setWatchError('No se pudo guardar. Revisa la conexión e inténtalo otra vez.');
+      poner(cambian, !value);
+      setWatchError({ texto: 'No se ha guardado. Revisa la conexión.', reintentar: () => void toggleWatched(ids, value) });
+    } finally {
+      guardando.current -= 1;
+      loadWatched();
     }
   };
   const status = statusLabel(show?.tv_status ?? null);
@@ -104,12 +131,35 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin, onOpe
   const extracted = extractShowExtras(show?.synopsis_es);
   const savedCustom = typeof window !== 'undefined' ? JSON.parse(localStorage.getItem(`show_custom_${showId}`) || '{}') : {};
   const rawShowType = extracted.showType ?? savedCustom.show_type ?? (show as any)?.show_type;
-  const showType = rawShowType ? (showTypeLabels[rawShowType] ?? rawShowType) : null;
+  const showType = nombreTipoSerie(rawShowType);
   const franchise = extracted.franchise ?? savedCustom.franchise ?? (show as any)?.franchise;
+
+  const cerrarTrailer = useCallback(() => {
+    setTrailerOpen(false);
+    setTrailerFallido(null);
+  }, []);
+  const { mutate: cambiarSerie } = detail;
+  const guardarTrailer = useCallback(
+    (key: string, lang: string) => cambiarSerie((s) => (s ? { ...s, trailer_key: key, trailer_lang: lang } : s)),
+    [cambiarSerie],
+  );
+
+  const bloqueEspeciales = show && (
+    <ShowExtras
+      showId={show.id}
+      showTitle={show.title}
+      poster={show.poster_url}
+      especiales={listaEspeciales}
+      cargando={especiales.loading}
+      fallo={especiales.error}
+      isAdmin={isAdmin}
+      onChanged={especiales.reload}
+    />
+  );
 
   return (
     <Modal title={editing ? 'Editar serie' : (show?.title ?? 'Serie')} onClose={onClose} maxWidth="max-w-4xl">
-      {detail.loading && <LoadingState label="Cargando serie..." />}
+      {detail.loading && !show && <LoadingState label="Cargando serie..." />}
       {detail.error && <ErrorState message={detail.error} onRetry={detail.reload} />}
 
       {show && editing && (
@@ -231,6 +281,15 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin, onOpe
             </div>
           </div>
 
+          {watchError && (
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-200">
+              {watchError.texto}
+              <button type="button" onClick={watchError.reintentar} className="rounded-lg bg-rose-700 px-3 py-1.5 font-bold text-white transition hover:bg-rose-800">
+                Reintentar
+              </button>
+            </div>
+          )}
+
           <div className="border-b border-slate-200 dark:border-slate-800">
             <div ref={pestanas} role="tablist" aria-label="Contenido de la serie" className="relative flex items-center gap-4 sm:gap-6">
               <span ref={subrayado} aria-hidden="true" className="sv-marca -bottom-px h-0.5 rounded-full bg-pastel-accent" />
@@ -241,7 +300,7 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin, onOpe
                 onClick={() => cambiarTab('info')}
                 className={`flex items-center gap-1.5 whitespace-nowrap px-0.5 pb-3 text-sm font-bold transition-colors duration-300 ${activeTab === 'info' ? 'text-pastel-accent' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'}`}
               >
-                <Info className={`h-4 w-4 ${verEspeciales ? 'max-[400px]:hidden' : ''}`} />
+                <Info className="h-4 w-4" />
                 Información
               </button>
               <button
@@ -251,21 +310,9 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin, onOpe
                 onClick={() => cambiarTab('seasons')}
                 className={`flex items-center gap-1.5 whitespace-nowrap px-0.5 pb-3 text-sm font-bold transition-colors duration-300 ${activeTab === 'seasons' ? 'text-pastel-accent' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'}`}
               >
-                <Layers className={`h-4 w-4 ${verEspeciales ? 'max-[400px]:hidden' : ''}`} />
-                Temporadas ({detail.data?.episodes.length ? new Set(detail.data.episodes.map((episode) => episode.season)).size : 0})
+                <Layers className="h-4 w-4" />
+                Temporadas{episodios.data ? ` (${new Set(listaEpisodios.map((episode) => episode.season)).size})` : ''}
               </button>
-              {verEspeciales && (
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'extras'}
-                  onClick={() => cambiarTab('extras')}
-                  className={`flex items-center gap-1.5 whitespace-nowrap px-0.5 pb-3 text-sm font-bold transition-colors duration-300 ${activeTab === 'extras' ? 'text-pastel-accent' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'}`}
-                >
-                  <Sparkles className="h-4 w-4 max-[400px]:hidden" />
-                  Especiales ({listaEspeciales.length})
-                </button>
-              )}
             </div>
           </div>
 
@@ -287,33 +334,18 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin, onOpe
                           type="button"
                           onClick={() => setActor({ name: member.actor, image: member.image })}
                           aria-label={`Series de ${member.actor}`}
-                          className="flex w-full items-center gap-2.5 rounded-xl bg-pastel-cream p-2 text-left transition hover:ring-2 hover:ring-pastel-accent/40 dark:bg-slate-800"
+                          className="flex h-full w-full items-center gap-3 rounded-xl bg-pastel-cream p-2.5 text-left transition hover:ring-2 hover:ring-pastel-accent/40 dark:bg-slate-800"
                         >
-                          <img src={member.image} alt={member.character} loading="lazy" className="h-10 w-10 shrink-0 rounded-full object-cover" />
+                          <FotoReparto url={member.image} nombre={member.actor} />
                           <div className="min-w-0">
-                            <p className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">{member.character}</p>
-                            <p className="truncate text-[11px] text-slate-500">{member.actor}</p>
+                            <p className="line-clamp-2 text-xs font-semibold leading-snug text-slate-900 dark:text-slate-100">{member.character}</p>
+                            <p className="line-clamp-2 text-[11px] leading-snug text-slate-500 dark:text-slate-400">{member.actor}</p>
                           </div>
                         </button>
                       </li>
                     ))}
                   </ul>
                 </div>
-              )}
-            </section>
-          ) : activeTab === 'extras' && verEspeciales ? (
-            <section key="extras" className="v-der space-y-4">
-              <h3 className="sr-only">Especiales</h3>
-              {especiales.error ? (
-                <ErrorState message={especiales.error} onRetry={especiales.reload} />
-              ) : (
-                <ShowExtras
-                  showId={show.id}
-                  showTitle={show.title}
-                  especiales={listaEspeciales}
-                  isAdmin={isAdmin}
-                  onChanged={especiales.reload}
-                />
               )}
             </section>
           ) : (
@@ -346,30 +378,47 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin, onOpe
                   </div>
                 )}
               </div>
-              {watchError && <p role="alert" className="text-sm font-medium text-rose-700">{watchError}</p>}
-              {isAdmin && adminEditing ? (
+
+              {episodios.error && <ErrorState message={episodios.error} onRetry={episodios.reload} />}
+              {!episodios.data && episodios.loading ? (
+                <LoadingState label="Cargando episodios..." />
+              ) : isAdmin && adminEditing ? (
                 <AdminEpisodeEditor
                   show={{ id: show.id, title: show.title }}
-                  episodes={detail.data?.episodes ?? []}
-                  onChanged={detail.reload}
+                  episodes={listaEpisodios}
+                  onEpisodio={ponerEpisodio}
+                  onBorrado={quitarEpisodio}
                   openAddSignal={openAddEpisodeSignal}
-                />
+                >
+                  {bloqueEspeciales}
+                </AdminEpisodeEditor>
               ) : (
                 <ShowSeasons
                   showId={show.id}
                   tmdbId={show.tmdb_id}
                   showRef={show}
-                  episodes={detail.data?.episodes ?? []}
+                  episodes={listaEpisodios}
                   watched={watched}
                   onToggleWatched={toggleWatched}
-                />
+                  inicio={inicio}
+                >
+                  {bloqueEspeciales}
+                </ShowSeasons>
               )}
             </section>
           )}
           </div>
         </div>
       )}
-      {trailerOpen && show && <TrailerModal show={show} onClose={() => setTrailerOpen(false)} />}
+      {trailerOpen && show && (
+        <TrailerModal
+          show={show}
+          onClose={cerrarTrailer}
+          onEncontrado={guardarTrailer}
+          fallida={trailerFallido}
+          yaFallidas={trailersFallidos.current}
+        />
+      )}
       {actor && show && (
         <ActorModal
           actor={actor.name}
@@ -386,6 +435,21 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin, onOpe
     </Modal>
   );
 }
+/** Foto del reparto en círculo. Las fotos vienen de pie: se encuadra la cara, que está en el tercio de arriba. */
+function FotoReparto({ url, nombre }: { url: string; nombre: string }) {
+  const [falla, setFalla] = useState(!url);
+  const marco = 'flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-pastel-lavender sm:h-[68px] sm:w-[68px] dark:bg-pastel-lavenderDark';
+  if (falla) {
+    const letras = nombre.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join('').toUpperCase();
+    return <span aria-hidden="true" className={`${marco} text-sm font-bold text-pastel-mauveInk dark:text-pastel-mauveInkDark`}>{letras}</span>;
+  }
+  return (
+    <span className={marco}>
+      <img src={url} alt="" loading="lazy" decoding="async" onError={() => setFalla(true)} className="h-full w-full object-cover object-[50%_18%]" />
+    </span>
+  );
+}
+
 /** «Título original» y «En España» cuando no coinciden con el que se ve. */
 function OtrosTitulos({ show }: { show: Show }) {
   const visto = (show.title ?? '').trim().toLowerCase();

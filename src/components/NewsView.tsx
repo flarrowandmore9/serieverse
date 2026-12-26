@@ -1,4 +1,11 @@
 import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from 'react';
+import Cartel from '@/components/Cartel';
+import Desplegable from '@/components/Desplegable';
+import LoadMoreSentinel from '@/components/LoadMoreSentinel';
+import { ErrorState, LoadingState } from '@/components/PageStates';
+import { useAsyncData } from '@/hooks/useAsyncData';
+import { useFranja } from '@/lib/franja';
+import { explicarError } from '@/lib/admin';
 import { AlertTriangle, Calendar, Check, CheckCircle2, Clock, Edit3, Loader2, Plus, RefreshCw, Search, Settings, Sparkles, Trash2, Tv, X, XCircle } from 'lucide-react';
 import { avisar } from '@/lib/animaciones';
 import { formatDate } from '@/lib/format';
@@ -21,6 +28,8 @@ type EditorialCard = {
   network: string;
   date: string;
   posterUrl?: string;
+  /** Página donde se comprobó. */
+  fuente?: string | null;
   /** Automática dudosa: solo la ve la administradora hasta que la confirme. */
   revisar?: boolean;
   motivo?: string | null;
@@ -55,6 +64,7 @@ type FilaNoticia = {
   evento: string | null;
   revisar: boolean;
   motivo: string | null;
+  fuente?: string | null;
   show: { id: number; title: string; poster_url: string | null; network_name: string | null } | null;
 };
 
@@ -67,15 +77,21 @@ function textoTemporada(n: FilaNoticia): string {
 
 async function fetchNoticiasAuto(): Promise<EditorialCard[]> {
   const desde = new Date(Date.now() - DIAS_AUTO * 864e5).toISOString().slice(0, 10);
-  const { data, error } = await supabase
-    .from('noticias_auto')
-    .select('id, tipo, temporada, fecha, evento, revisar, motivo, show:shows(id, title, poster_url, network_name)')
-    .eq('oculta', false)
-    .gte('fecha', desde)
-    .order('fecha', { ascending: false })
-    .limit(1000);
-  if (error || !data) return [];
-  return (data as unknown as FilaNoticia[])
+  const filas: FilaNoticia[] = [];
+  for (let i = 0; ; i += 1000) {
+    const { data, error } = await supabase
+      .from('noticias_auto')
+      .select('*, show:shows(id, title, poster_url, network_name)')
+      .eq('oculta', false)
+      .gte('fecha', desde)
+      .order('fecha', { ascending: false })
+      .order('id')
+      .range(i, i + 999);
+    if (error) throw new Error(error.message);
+    filas.push(...((data ?? []) as unknown as FilaNoticia[]));
+    if ((data ?? []).length < 1000) break;
+  }
+  return filas
     .filter((n) => n.show)
     .map((n) => ({
       id: `auto-${n.id}`,
@@ -89,8 +105,21 @@ async function fetchNoticiasAuto(): Promise<EditorialCard[]> {
       posterUrl: n.show!.poster_url ?? undefined,
       revisar: n.revisar,
       motivo: n.motivo,
+      fuente: n.fuente ?? null,
     }));
 }
+
+/** «TVMaze», «TMDB»… a partir de la dirección. */
+function nombreFuente(url: string): string {
+  try {
+    const h = new URL(url).hostname.replace(/^www\./, '');
+    return h.includes('tvmaze') ? 'TVMaze' : h.includes('themoviedb') ? 'TMDB' : h;
+  } catch {
+    return 'Fuente';
+  }
+}
+
+const POR_TANDA = 48;
 const BLOGGER_FEED_KEY = 'serieverse_blogger_feed_url';
 
 const CATEGORY_META = {
@@ -111,17 +140,63 @@ const CATEGORY_META = {
   },
   nuevas: {
     label: 'Series Nuevas',
-    badgeClass: 'bg-violet-100 text-violet-800 dark:bg-violet-950/80 dark:text-violet-300',
+    badgeClass: 'bg-pastel-mauve text-pastel-mauveInk dark:bg-pastel-mauveDark dark:text-pastel-mauveInkDark',
     icon: Clock,
   },
 };
 
+async function fetchCards(): Promise<EditorialCard[]> {
+  const { data, error } = await supabase
+    .from('app_settings')
+    .select('value')
+    .eq('key', EDITORIAL_CARDS_KEY)
+    .maybeSingle();
+  // Un corte de red no puede parecer «no hay noticias»: al guardar encima se perderían.
+  if (error) throw new Error(error.message);
+
+  if (data?.value) {
+    try {
+      const parsed = JSON.parse(data.value);
+      if (Array.isArray(parsed)) return parsed;
+    } catch {}
+  }
+  return [];
+}
+
+async function fetchBloggerConfig(): Promise<string> {
+  const { data } = await supabase
+    .from('app_settings')
+    .select('value')
+    .eq('key', BLOGGER_FEED_KEY)
+    .maybeSingle();
+  if (data?.value) {
+    try {
+      const parsed = JSON.parse(data.value);
+      return parsed.url || '';
+    } catch {}
+  }
+  return '';
+}
+
 export default function NewsView({ onOpenShow }: NewsViewProps) {
   const { isAdmin } = useAuth();
-  const [cards, setCards] = useState<EditorialCard[]>([]);
-  const [autoCards, setAutoCards] = useState<EditorialCard[]>([]);
-  const [catalog, setCatalog] = useState<ShowListItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  // Lo último visto sale al momento; lo nuevo llega por detrás.
+  const guardadas = useAsyncData(
+    async () => {
+      const [mias, autom] = await Promise.all([fetchCards(), fetchNoticiasAuto()]);
+      return { mias, autom };
+    },
+    [],
+    'noticias',
+  );
+  const cards = useMemo(() => guardadas.data?.mias ?? [], [guardadas.data]);
+  const autoCards = useMemo(() => guardadas.data?.autom ?? [], [guardadas.data]);
+  const ponerNoticias = guardadas.mutate;
+  const setCards = (mias: EditorialCard[]) => ponerNoticias((p) => ({ mias, autom: p?.autom ?? [] }));
+  const setAutoCards = (cambio: EditorialCard[] | ((antes: EditorialCard[]) => EditorialCard[])) =>
+    ponerNoticias((p) => ({ mias: p?.mias ?? [], autom: typeof cambio === 'function' ? cambio(p?.autom ?? []) : cambio }));
+  const loading = guardadas.loading && !guardadas.data;
+  useFranja(guardadas.loading && Boolean(guardadas.data));
   const [syncing, setSyncing] = useState(false);
   const [activeTab, setActiveTab] = useState<PestanaNoticias>('all');
   const [selectedNetwork, setSelectedNetwork] = useState<string>('all');
@@ -153,67 +228,22 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
   const [buscandoCatalogo, setBuscandoCatalogo] = useState(false);
 
   useEffect(() => {
-    let isMounted = true;
-    async function init() {
-      try {
-        const [cardsData, showsData, savedUrl, autoData] = await Promise.all([
-          fetchCards(),
-          fetchCatalog({ search: '', genre: '', sort: 'all' }, 10000).catch(() => []),
-          fetchBloggerConfig(),
-          fetchNoticiasAuto().catch(() => []),
-        ]);
-        if (isMounted) {
-          setCards(cardsData);
-          setAutoCards(autoData);
-          setCatalog(showsData || []);
-          if (savedUrl) setBloggerUrl(savedUrl);
-        }
-      } finally {
-        if (isMounted) setLoading(false);
-      }
-    }
-    init();
-    return () => {
-      isMounted = false;
-    };
-  }, []);
+    if (!isAdmin) return;
+    void fetchBloggerConfig().then((url) => url && setBloggerUrl(url));
+  }, [isAdmin]);
 
-  const fetchCards = async () => {
-    const { data } = await supabase
-      .from('app_settings')
-      .select('value')
-      .eq('key', EDITORIAL_CARDS_KEY)
-      .maybeSingle();
-
-    if (data?.value) {
-      try {
-        const parsed = JSON.parse(data.value);
-        if (Array.isArray(parsed)) return parsed;
-      } catch {}
-    }
-    return [];
-  };
-
-  const fetchBloggerConfig = async () => {
-    const { data } = await supabase
-      .from('app_settings')
-      .select('value')
-      .eq('key', BLOGGER_FEED_KEY)
-      .maybeSingle();
-    if (data?.value) {
-      try {
-        const parsed = JSON.parse(data.value);
-        return parsed.url || '';
-      } catch {}
-    }
-    return '';
-  };
-
+  /** Se ve al momento; si no se puede guardar, vuelve a como estaba y se dice. */
   const saveCards = async (updated: EditorialCard[]) => {
+    const antes = cards;
     setCards(updated);
-    await supabase
+    const { error } = await supabase
       .from('app_settings')
       .upsert({ key: EDITORIAL_CARDS_KEY, value: JSON.stringify(updated) }, { onConflict: 'key' });
+    if (error) {
+      setCards(antes);
+      avisar(`No se ha guardado. ${explicarError(error)}`, { duracion: 5000 });
+      throw new Error(error.message);
+    }
   };
 
   const handleSyncBlogger = async () => {
@@ -234,6 +264,7 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
         return;
       }
 
+      const catalogo = await fetchCatalog({ search: '', genre: '', sort: 'all' }, 10000).catch(() => [] as ShowListItem[]);
       const latestPost = entries[0];
       const contentHtml = latestPost.content?.$t || latestPost.summary?.$t || '';
       const pubDate = latestPost.published?.$t ? latestPost.published.$t.split('T')[0] : new Date().toISOString().split('T')[0];
@@ -253,7 +284,7 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
         else if (lower.includes('estreno')) cat = 'estrenos';
         else if (lower.includes('nueva')) cat = 'nuevas';
 
-        const matchedShow = catalog.find((s) => text.toLowerCase().includes(s.title.toLowerCase()));
+        const matchedShow = catalogo.find((s) => text.toLowerCase().includes(s.title.toLowerCase()));
 
         if (matchedShow) {
           const exists = tempCards.some((c) => c.title.toLowerCase() === matchedShow.title.toLowerCase());
@@ -291,20 +322,7 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
     const timer = setTimeout(async () => {
       setIsSearchingApi(true);
       try {
-        const q = catalogSearchQuery.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-        const localMatches = catalog.filter((s) => {
-          const cleanTitle = s.title.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-          return cleanTitle.includes(q);
-        });
-
-        let apiMatches: ShowListItem[] = [];
-        if (localMatches.length < 5) {
-          apiMatches = await fetchCatalog({ search: catalogSearchQuery, genre: '', sort: 'all' }, 20).catch(() => []);
-        }
-
-        const combined = [...localMatches, ...apiMatches];
-        const unique = Array.from(new Map(combined.map(item => [item.id, item])).values());
-        setExternalSearchResults(unique.slice(0, 15));
+        setExternalSearchResults(await fetchCatalog({ search: catalogSearchQuery, genre: '', sort: 'popular' }, 15));
       } catch {
         setExternalSearchResults([]);
       } finally {
@@ -313,7 +331,7 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
     }, 300);
 
     return () => clearTimeout(timer);
-  }, [catalogSearchQuery, catalog]);
+  }, [catalogSearchQuery]);
 
   const handleSelectCatalogShow = (show: ShowListItem) => {
     setSelectedShowId(show.id);
@@ -364,7 +382,8 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
       let resolvedShowId: number | null = selectedShowId;
 
       if (!resolvedShowId && title.trim()) {
-        const matched = catalog.find((s) => s.title.toLowerCase() === title.trim().toLowerCase());
+        const parecidas = await fetchCatalog({ search: title.trim(), genre: '', sort: 'popular' }, 20).catch(() => [] as ShowListItem[]);
+        const matched = parecidas.find((s) => s.title.toLowerCase() === title.trim().toLowerCase());
         if (matched) {
           resolvedShowId = matched.id;
           if (!finalPoster && matched.poster_url) {
@@ -419,6 +438,8 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
       }
 
       setShowForm(false);
+    } catch {
+      // Ya se ha avisado; el formulario sigue abierto para volver a probar
     } finally {
       setSaving(false);
     }
@@ -428,12 +449,13 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
     if (id.startsWith('auto-')) {
       if (!window.confirm('¿Quitar esta noticia automática? No volverá a salir.')) return;
       const { error } = await supabase.from('noticias_auto').update({ oculta: true }).eq('id', Number(id.slice(5)));
-      if (!error) setAutoCards((prev) => prev.filter((c) => c.id !== id));
+      if (error) avisar(`No se ha podido quitar. ${explicarError(error)}`);
+      else setAutoCards((prev) => prev.filter((c) => c.id !== id));
       return;
     }
     if (!window.confirm('¿Eliminar esta serie de la guía?')) return;
     const updated = cards.filter((c) => c.id !== id);
-    await saveCards(updated);
+    await saveCards(updated).catch(() => undefined);
   };
 
   // Busca en todo el catálogo para saber qué series tienen ya noticia y cuáles faltan (administradora).
@@ -467,7 +489,7 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
       const nuevas = Number(data) || 0;
       avisar(nuevas ? `${nuevas} noticia${nuevas === 1 ? '' : 's'} nueva${nuevas === 1 ? '' : 's'}` : 'Las noticias ya estaban al día');
     } catch (e) {
-      avisar(`No se pudieron actualizar: ${e instanceof Error ? e.message : 'error desconocido'}`);
+      avisar(`No se pudieron actualizar. ${explicarError(e)}`);
     } finally {
       setActualizando(false);
     }
@@ -476,7 +498,7 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
   const confirmarNoticia = async (id: string) => {
     const { error } = await supabase.from('noticias_auto').update({ revisar: false }).eq('id', Number(id.slice(5)));
     if (error) {
-      avisar(`No se pudo confirmar: ${error.message}`);
+      avisar(`No se pudo confirmar. ${explicarError(error)}`);
       return;
     }
     setAutoCards((prev) => prev.map((c) => (c.id === id ? { ...c, revisar: false, motivo: null } : c)));
@@ -503,6 +525,11 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
     TODAS.forEach((c) => set.add(c.label));
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
   }, [cards]);
+
+  const opcionesCadena = useMemo(
+    () => [{ value: 'all', label: 'Cadenas y plataformas' }, ...networksList.map((n) => ({ value: n, label: n }))],
+    [networksList],
+  );
 
   // Las automáticas se añaden salvo que la autora ya tenga una noticia de esa serie en esa sección.
   const todas = useMemo(() => {
@@ -548,6 +575,10 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
       })
       .sort((a, b) => a.title.localeCompare(b.title, 'es', { sensitivity: 'base' }));
   }, [todas, activeTab, selectedNetwork, busqueda, soloRevisar, pendientes]);
+
+  // Se pintan por tandas al bajar: con cientos de noticias a la vez, el móvil se atasca.
+  const [cuantas, setCuantas] = useState(POR_TANDA);
+  useEffect(() => setCuantas(POR_TANDA), [activeTab, selectedNetwork, busqueda, soloRevisar]);
 
   return (
     <div className="mx-auto max-w-6xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
@@ -868,31 +899,21 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
             valor={activeTab}
             onCambio={setActiveTab}
             className="inline-flex rounded-2xl border border-slate-200 bg-white p-1 text-xs font-extrabold shadow-sm dark:border-slate-800 dark:bg-slate-900"
-            gota="rounded-xl bg-slate-900 dark:bg-white"
+            gota="rounded-xl bg-pastel-rose dark:bg-pastel-roseDark"
             boton="whitespace-nowrap rounded-xl px-4 py-2"
-            activo="text-white dark:text-slate-900"
+            activo="text-pastel-accentHover dark:text-pastel-rose"
             inactivo="text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
           />
         </div>
 
-        <select
-          value={selectedNetwork}
-          onChange={(e) => setSelectedNetwork(e.target.value)}
-          aria-label="Filtrar por cadena o plataforma"
-          className="rounded-2xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 shadow-sm focus:border-pastel-accent focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
-        >
-          <option value="all">Cadenas y plataformas</option>
-          {networksList.map((net) => (
-            <option key={net} value={net}>{net}</option>
-          ))}
-        </select>
+        <Desplegable etiqueta="Cadenas y plataformas" opciones={opcionesCadena} valor={selectedNetwork} neutro="all" onCambio={setSelectedNetwork} />
       </div>
 
       {/* Cuadrícula de Tarjetas Ordenadas Alfabéticamente */}
       {loading ? (
-        <div className="flex justify-center py-16">
-          <Loader2 className="h-7 w-7 animate-spin text-pastel-accent" />
-        </div>
+        <LoadingState label="Cargando noticias..." />
+      ) : guardadas.error && !guardadas.data ? (
+        <ErrorState message={guardadas.error} onRetry={guardadas.reload} />
       ) : filteredCards.length === 0 ? (
         <div className="rounded-3xl border border-dashed border-slate-300 bg-white/60 p-12 text-center dark:border-slate-800 dark:bg-slate-900/50">
           <Tv className="mx-auto h-10 w-10 text-slate-300 dark:text-slate-600" />
@@ -900,14 +921,14 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
         </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {filteredCards.map((card, i) => {
+          {filteredCards.slice(0, cuantas).map((card, i) => {
             const meta = CATEGORY_META[card.category];
             const Icon = meta.icon;
 
             return (
               <article
                 key={card.id}
-                style={{ '--i': i } as CSSProperties}
+                style={{ '--i': i % POR_TANDA } as CSSProperties}
                 className="sv-entra group relative flex items-center overflow-hidden rounded-3xl border border-slate-200/80 bg-white p-3 shadow-sm transition hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
               >
                 {/* Carátula Oficial (Clicable para abrir ficha de la serie) */}
@@ -917,7 +938,7 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
                   className={`h-32 w-24 shrink-0 overflow-hidden rounded-2xl bg-slate-100 dark:bg-slate-800 ${card.showId ? 'cursor-pointer transition-transform hover:scale-[1.03]' : ''}`}
                 >
                   {card.posterUrl ? (
-                    <img src={card.posterUrl} alt={card.title} className="h-full w-full object-cover" />
+                    <Cartel url={card.posterUrl} tam="sm" prioridad={i < 6} alt={card.title} icono="h-6 w-6" />
                   ) : (
                     <div className="flex h-full w-full items-center justify-center text-slate-400">
                       <Tv className="h-6 w-6" />
@@ -965,9 +986,22 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
 
                     <span className="flex items-center gap-1 shrink-0">
                       <Calendar className="h-3 w-3" />
-                      {card.date}
+                      {formatDate(card.date)}
                     </span>
                   </div>
+                  {card.fuente && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const url = card.fuente!;
+                        if (window.SerieVerseNativo?.abrirExterno) window.SerieVerseNativo.abrirExterno(url);
+                        else window.open(url, '_blank', 'noopener');
+                      }}
+                      className="w-fit text-[10px] font-semibold text-slate-500 underline-offset-2 transition hover:text-pastel-accent hover:underline dark:text-slate-400"
+                    >
+                      Fuente: {nombreFuente(card.fuente)}
+                    </button>
+                  )}
                 </div>
 
                 {/* Botones de Administradora (Editar / Borrar) */}
@@ -1007,6 +1041,7 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
           })}
         </div>
       )}
+      <LoadMoreSentinel onVisible={() => setCuantas((n) => n + POR_TANDA)} loading={false} hasMore={filteredCards.length > cuantas} />
     </div>
   );
 }

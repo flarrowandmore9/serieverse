@@ -222,17 +222,28 @@ export async function fetchShow(showId: number): Promise<Show | null> {
 }
 
 export async function fetchEpisodes(showId: number): Promise<Episode[]> {
+  let fallo: Error | null = null;
   try {
-    const { data, error } = await supabase
-      .from('episodes')
-      .select('tvmaze_episode_id, season, number, name, airdate, runtime, episode_type, role_override, special_tag, overview, overview_lang, name_es')
-      .eq('show_id', showId)
-      .order('season')
-      .order('number');
-    if (error) throw new Error(error.message);
-    if (data && data.length > 0) return dedupeEpisodes(data as Episode[]);
-  } catch {
-    // Continúa al respaldo local si existe
+    // De 1.000 en 1.000: las series diarias pasan de ese número y se quedaban cortadas.
+    const pagina = (desde: number) =>
+      supabase
+        .from('episodes')
+        .select('tvmaze_episode_id, season, number, name, airdate, runtime, episode_type, role_override, special_tag, overview, overview_lang, name_es')
+        .eq('show_id', showId)
+        .order('season')
+        .order('number')
+        .order('tvmaze_episode_id')
+        .range(desde, desde + 999);
+    const todos: Episode[] = [];
+    for (let desde = 0; ; desde += 1000) {
+      const { data, error } = await pagina(desde);
+      if (error) throw new Error(error.message);
+      todos.push(...((data ?? []) as Episode[]));
+      if ((data ?? []).length < 1000) break;
+    }
+    if (todos.length > 0) return dedupeEpisodes(todos);
+  } catch (e) {
+    fallo = e as Error;
   }
 
   try {
@@ -245,6 +256,8 @@ export async function fetchEpisodes(showId: number): Promise<Episode[]> {
     // Ignorar errores de parseo
   }
 
+  // Sin red no se dice «no hay episodios»: se avisa y se puede reintentar.
+  if (fallo) throw fallo;
   return [];
 }
 
@@ -369,6 +382,11 @@ function filasDelMes(start: string, end: string, fresco = false): Promise<FilaCa
   mesesPedidos.set(clave, { hora: Date.now(), filas });
   filas.catch(() => mesesPedidos.delete(clave));
   return filas;
+}
+
+/** Tras añadir, cambiar o borrar un episodio, el calendario vuelve a pedir los meses. */
+export function olvidarCalendario(): void {
+  mesesPedidos.clear();
 }
 
 /** Pide un mes por adelantado, sin esperar (el anterior y el siguiente al que se está viendo). */

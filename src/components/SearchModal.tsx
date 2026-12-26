@@ -11,7 +11,7 @@ type SearchModalProps = {
   onSelect: (showId: number) => void;
 };
 
-const SEARCH_DELAY_MS = 250;
+const SEARCH_DELAY_MS = 150;
 const RESULT_LIMIT = 12;
 
 export default function SearchModal({ onClose, onSelect }: SearchModalProps) {

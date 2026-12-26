@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { Check, ChevronDown, Loader2, Pause, Play, X } from 'lucide-react';
+import { Check, ChevronDown, Pause, Play, X } from 'lucide-react';
 import { useAsyncData } from '@/hooks/useAsyncData';
 import { formatDate, toIsoDate } from '@/lib/format';
 import Cartel from '@/components/Cartel';
@@ -152,11 +152,12 @@ function episodio(numero: number | null, nombre: string | null): string {
 
 // «Seguir viendo» y estadísticas, calculados en la base de datos a partir de los episodios vistos.
 export default function ContinueWatching({ onOpenShow }: ContinueWatchingProps) {
-  const progress = useAsyncData(fetchSeguir, []);
-  const stats = useAsyncData(fetchStats, []);
-  const [busy, setBusy] = useState<number | null>(null);
+  const progress = useAsyncData(fetchSeguir, [], 'seguir');
+  const stats = useAsyncData(fetchStats, [], 'estadisticas');
+  // Lo recién marcado se ve como visto al momento y se guarda por detrás: serie → episodio.
+  const [marcados, setMarcados] = useState<Map<number, number>>(new Map());
   const [filtro, setFiltro] = useState<Filtro>('siguiente');
-  const [fallo, setFallo] = useState<string | null>(null);
+  const [fallo, setFallo] = useState<{ texto: string; reintentar?: () => void } | null>(null);
   // La fila que acaba de cambiar brilla y su episodio salta.
   const [cambiada, setCambiada] = useState<{ id: number; vez: number } | null>(null);
   useEffect(() => {
@@ -217,22 +218,37 @@ export default function ContinueWatching({ onOpenShow }: ContinueWatchingProps) 
   const marca = useRef<HTMLSpanElement>(null);
   useMarcaDeslizante(pastillas, marca, '[data-filtro][aria-pressed="true"]', `${filtro}|${lista}|${abierto}|${cuenta.todas}`, { vertical: true });
 
+  const ponerMarcado = (showId: number, episodioId: number | null) =>
+    setMarcados((antes) => {
+      const m = new Map(antes);
+      if (episodioId === null) m.delete(showId);
+      else m.set(showId, episodioId);
+      return m;
+    });
+
   const markNext = async (p: SeguirItem) => {
-    if (!p.next_episode_id || busy) return;
     const episodioId = p.next_episode_id;
-    setBusy(p.show_id);
+    if (!episodioId || marcados.get(p.show_id) === episodioId) return;
     setFallo(null);
+    ponerMarcado(p.show_id, episodioId);
+    vibrar('ok');
+    setCambiada({ id: p.show_id, vez: Date.now() });
+    const cual = `${p.title} T${p.next_season}·E${p.next_number}`;
     try {
+      // Al guardarse, la lista se pide otra vez y la serie pasa a su siguiente episodio.
       await setWatched([episodioId], true);
-      vibrar('ok');
-      setCambiada({ id: p.show_id, vez: Date.now() });
-      avisar(`Visto: ${p.title} T${p.next_season}·E${p.next_number}`, {
-        deshacer: () => void setWatched([episodioId], false),
+      avisar(`Visto: ${cual}`, {
+        deshacer: () => {
+          ponerMarcado(p.show_id, null);
+          setWatched([episodioId], false).catch(() =>
+            setFallo({ texto: `No se pudo deshacer ${cual}. Revisa la conexión e inténtalo otra vez.` }),
+          );
+        },
       });
     } catch {
-      setFallo('No se pudo guardar. Revisa la conexión e inténtalo otra vez.');
-    } finally {
-      setBusy(null);
+      ponerMarcado(p.show_id, null);
+      setCambiada(null);
+      setFallo({ texto: `${cual} no se ha guardado como visto. Revisa la conexión.`, reintentar: () => void markNext(p) });
     }
   };
 
@@ -249,7 +265,7 @@ export default function ContinueWatching({ onOpenShow }: ContinueWatchingProps) 
       };
       avisar(textos[estado], { deshacer: () => void setEstadoSeguir(p.show_id, anterior) });
     } catch {
-      setFallo('No se pudo guardar. Revisa la conexión e inténtalo otra vez.');
+      setFallo({ texto: 'No se pudo guardar. Revisa la conexión.', reintentar: () => void cambiarEstado(p, estado) });
     }
   };
 
@@ -265,7 +281,7 @@ export default function ContinueWatching({ onOpenShow }: ContinueWatchingProps) 
   return (
     <div className="space-y-6">
       {s && s.episodes > 0 && (
-        <div className="grid grid-cols-3 gap-3">
+        <div data-estadisticas className="grid grid-cols-3 gap-3">
           {[
             { value: s.episodes, sufijo: '', label: s.episodes === 1 ? 'Episodio visto' : 'Episodios vistos' },
             { value: hours, sufijo: ' h', label: 'Tiempo visto' },
@@ -325,7 +341,14 @@ export default function ContinueWatching({ onOpenShow }: ContinueWatchingProps) 
               ))}
             </div>
             {fallo && (
-              <p key={fallo} role="alert" className="sv-sacude rounded-xl bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-200">{fallo}</p>
+              <div key={fallo.texto} role="alert" className="sv-sacude flex flex-wrap items-center justify-between gap-2 rounded-xl bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-200">
+                <span className="min-w-0 flex-1 basis-48">{fallo.texto}</span>
+                {fallo.reintentar && (
+                  <button type="button" onClick={fallo.reintentar} className="shrink-0 rounded-lg bg-rose-700 px-3 py-1.5 font-bold text-white transition hover:bg-rose-800">
+                    Reintentar
+                  </button>
+                )}
+              </div>
             )}
             {visibles.length === 0 ? (
               <p className="rounded-2xl border border-dashed border-slate-300 px-4 py-6 text-center text-sm text-slate-500 dark:border-slate-700">{vacio[filtro]}</p>
@@ -334,7 +357,8 @@ export default function ContinueWatching({ onOpenShow }: ContinueWatchingProps) 
             {visibles.map((p, i) => {
               const canMark = Boolean(p.next_episode_id && p.next_airdate && p.next_airdate <= today);
               const brilla = cambiada?.id === p.show_id;
-              const pct = p.season_aired > 0 ? Math.min(100, (p.season_watched / p.season_aired) * 100) : 0;
+              const hecho = p.next_episode_id !== null && marcados.get(p.show_id) === p.next_episode_id;
+              const pct = p.season_aired > 0 ? Math.min(100, ((p.season_watched + (hecho ? 1 : 0)) / p.season_aired) * 100) : 0;
               const esProximo = p.grupo === 'proximos';
               const ep = p.next_episode_id
                 ? episodio(p.next_number, p.next_name)
@@ -343,7 +367,7 @@ export default function ContinueWatching({ onOpenShow }: ContinueWatchingProps) 
               return (
                 <FilaDeslizable
                   key={p.show_id}
-                  activa={canMark}
+                  activa={canMark && !hecho}
                   brilla={brilla}
                   onMarcar={() => void markNext(p)}
                   style={{ '--i': i } as CSSProperties}
@@ -365,17 +389,17 @@ export default function ContinueWatching({ onOpenShow }: ContinueWatchingProps) 
                       {canMark && (
                         <button
                           type="button"
-                          disabled={busy === p.show_id}
                           onClick={() => markNext(p)}
-                          aria-label={`Marcar ${p.title} T${p.next_season}·E${p.next_number} como visto`}
-                          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-pastel-lavender px-2.5 py-1 text-[11px] font-bold text-violet-900 transition hover:bg-pastel-accent hover:text-white disabled:opacity-60 dark:bg-pastel-lavenderDark dark:text-violet-100"
+                          aria-pressed={hecho}
+                          aria-label={hecho ? `${p.title} T${p.next_season}·E${p.next_number}, visto` : `Marcar ${p.title} T${p.next_season}·E${p.next_number} como visto`}
+                          className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold transition ${hecho ? 'bg-pastel-accent text-white' : 'bg-pastel-lavender text-pastel-mauveInk hover:bg-pastel-accent hover:text-white dark:bg-pastel-lavenderDark dark:text-pastel-mauveInkDark'}`}
                         >
-                          {busy === p.show_id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Check className="h-3 w-3" strokeWidth={3} />}
+                          <Check className={`h-3 w-3 ${hecho ? 'sv-tick' : ''}`} strokeWidth={3} />
                           Visto
                         </button>
                       )}
                     </div>
-                    {ep && <p className={`truncate text-xs text-slate-500 dark:text-slate-400 ${brilla ? 'sv-brilla' : ''}`}>{ep}</p>}
+                    {ep && <p className={`truncate text-xs text-slate-500 dark:text-slate-400 ${brilla ? 'sv-brilla' : ''} ${hecho ? 'line-through decoration-slate-400' : ''}`}>{ep}</p>}
                     {esProximo && (
                       <p className="truncate text-[11px] font-semibold text-pastel-accent">{cuandoSale(fecha, today)}</p>
                     )}
@@ -398,7 +422,7 @@ export default function ContinueWatching({ onOpenShow }: ContinueWatchingProps) 
                           <Play className="h-3 w-3 fill-current" /> Seguir
                         </button>
                         {!p.pausada && (
-                          <button type="button" onClick={() => cambiarEstado(p, 'pausada')} className="inline-flex items-center gap-1 rounded-full bg-pastel-lavender px-2.5 py-1 text-[11px] font-bold text-violet-900 transition hover:ring-2 hover:ring-pastel-accent/40 dark:bg-pastel-lavenderDark dark:text-violet-100">
+                          <button type="button" onClick={() => cambiarEstado(p, 'pausada')} className="inline-flex items-center gap-1 rounded-full bg-pastel-lavender px-2.5 py-1 text-[11px] font-bold text-pastel-mauveInk transition hover:ring-2 hover:ring-pastel-accent/40 dark:bg-pastel-lavenderDark dark:text-pastel-mauveInkDark">
                             <Pause className="h-3 w-3" /> Pausar
                           </button>
                         )}
