@@ -6,9 +6,9 @@ import { fetchSeasonOverviews, fetchTvmazeSummaries, findTmdbId, type Synopsis }
 import { toIsoDate } from '@/lib/format';
 import { useAuth } from '@/context/AuthContext';
 import { useAsyncData } from '@/hooks/useAsyncData';
-import { fetchAppSettings, upsertAppSetting } from '@/lib/admin';
+import { explicarError, fetchAppSettings, upsertAppSetting } from '@/lib/admin';
 import { formatDate } from '@/lib/format';
-import { SPECIAL_TAG_LABELS, SPECIAL_TAG_STYLES } from '@/lib/catalog';
+import { SPECIAL_TAG_LABELS, SPECIAL_TAG_STYLES, fetchShow } from '@/lib/catalog';
 import type { Episode, EpisodeRole } from '@/lib/types';
 
 type ShowSeasonsProps = {
@@ -161,30 +161,31 @@ export default function ShowSeasons({ showId, tmdbId, showRef, episodes, watched
         if (filtered.length > 0) nextMap[dKey] = filtered;
       }
 
+      // El título sale siempre de la propia serie; nunca de otra entrada del día ni de un número.
+      let titulo = showRef?.title?.trim() ?? '';
+      if (!titulo) {
+        const guardada = Object.values(spainPremieresMap).flat().find(
+          (item) => Number(item?.id) === Number(showId) && item.title && !/^Serie #\d+$/.test(item.title),
+        );
+        titulo = guardada?.title ?? '';
+      }
+      if (!titulo) titulo = (await fetchShow(showId))?.title ?? '';
+      if (!titulo) throw new Error('No se encontró el título de la serie.');
+
       const targetList = [...(nextMap[dateInput] ?? [])];
       targetList.push({
         id: showId,
-        title: targetList[0]?.title || '',
+        title: titulo,
         season: seasonNum,
         platform: platformInput.trim() || null,
       });
-
-      let knownTitle = '';
-      for (const dList of Object.values(spainPremieresMap)) {
-        const found = (dList ?? []).find((item) => Number(item.id) === Number(showId) && item.title);
-        if (found?.title) {
-          knownTitle = found.title;
-          break;
-        }
-      }
-      targetList[targetList.length - 1].title = knownTitle || `Serie #${showId}`;
 
       nextMap[dateInput] = targetList;
       await upsertAppSetting(SPAIN_PREMIERES_SETTING_KEY, JSON.stringify(nextMap));
       setEditingSeason(null);
       settingsState.reload();
-    } catch {
-      setErrorMsg('No se pudo guardar el mensaje de estreno en España.');
+    } catch (e) {
+      setErrorMsg(`No se pudo guardar el estreno en España. ${explicarError(e)}`);
     } finally {
       setSaving(false);
     }
@@ -444,7 +445,7 @@ export default function ShowSeasons({ showId, tmdbId, showRef, episodes, watched
                                 />
                               </label>
                             </div>
-                            {errorMsg && <p className="text-[11px] font-medium text-rose-600">{errorMsg}</p>}
+                            {errorMsg && <p key={errorMsg} role="alert" className="sv-sacude text-[11px] font-medium text-rose-600">{errorMsg}</p>}
                             <div className="flex justify-end gap-2">
                               <button
                                 type="button"

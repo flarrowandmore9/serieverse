@@ -1,3 +1,4 @@
+import Capa from '@/components/Capa';
 import { useState, type FormEvent } from 'react';
 import { Loader2, Mail, Send, X } from 'lucide-react';
 import { submitSuggestion } from '@/lib/userData';
@@ -28,7 +29,8 @@ export default function ContactModal({ onClose }: ContactModalProps) {
   };
 
   return (
-    <div className="sv-velo fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-4 backdrop-blur-sm sm:items-center" role="dialog" aria-modal="true" aria-labelledby="contact-title">
+    <Capa>
+<div className="sv-velo fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-4 backdrop-blur-sm sm:items-center" role="dialog" aria-modal="true" aria-labelledby="contact-title">
       <div className="sv-hoja w-full max-w-lg space-y-5 rounded-3xl bg-white p-6 shadow-2xl dark:bg-slate-900 sm:p-8">
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -125,5 +127,6 @@ export default function ContactModal({ onClose }: ContactModalProps) {
         </button>
       </div>
     </div>
+</Capa>
   );
 }

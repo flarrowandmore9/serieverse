@@ -873,3 +873,58 @@ button[aria-checked='true']:active > .sv-bola {
     transform: rotate(360deg);
   }
 }
+
+/* ───────── Versión de prueba «Efectos» (html.efectos) ───────── */
+/* Menú: la etiqueta activa entra letra a letra, con rebote y un pequeño giro. */
+.anim.efectos .sv-letra {
+  display: inline-block;
+  animation: sv-letra 0.46s cubic-bezier(0.2, 1.7, 0.4, 1) backwards;
+  animation-delay: calc(var(--l, 0) * 26ms);
+}
+@keyframes sv-letra {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 7px, 0) rotate(-14deg) scale(0.5);
+  }
+}
+/* El icono activo nunca está quieto del todo: de vez en cuando se balancea. */
+.anim.efectos .sv-vivo {
+  animation: sv-vivo 6s ease-in-out 1.4s infinite;
+  transform-origin: 50% 15%;
+}
+@keyframes sv-vivo {
+  0%, 88%, 100% { transform: none; }
+  90% { transform: rotate(-16deg); }
+  92.5% { transform: rotate(12deg); }
+  95% { transform: rotate(-7deg); }
+  97.5% { transform: rotate(3deg); }
+}
+/* Gesto grande al tocar: el botón se aplasta y rebota. */
+.anim.efectos header button {
+  transition: transform 0.35s cubic-bezier(0.2, 1.8, 0.4, 1), color 0.3s, background-color 0.3s;
+}
+.anim.efectos header button:active {
+  transform: scale(0.88);
+  transition-duration: 0.08s;
+}
+/* Si falta algo, el aviso se sacude: el «no» más corto. */
+.anim.efectos .sv-sacude {
+  animation: sv-sacude 0.5s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+@keyframes sv-sacude {
+  10%, 90% { transform: translate3d(-2px, 0, 0); }
+  20%, 80% { transform: translate3d(4px, 0, 0); }
+  30%, 50%, 70% { transform: translate3d(-7px, 0, 0); }
+  40%, 60% { transform: translate3d(7px, 0, 0); }
+}
+/* Tarjetas en cascada con rebote suave. */
+.anim.efectos .sv-entra {
+  animation: sv-fila-rebote 0.6s cubic-bezier(0.2, 1.45, 0.4, 1) backwards;
+  animation-delay: calc(min(var(--i, 0), 12) * 45ms);
+}
+@keyframes sv-fila-rebote {
+  from {
+    transform: translate3d(0, 28px, 0) scale(0.92);
+    opacity: 0;
+  }
+}

@@ -213,7 +213,32 @@ function isMovieLike(tv: any | null, tm: any | null): boolean {
 type ShowRow = {
   id: number; tvmaze_id: number | null; tmdb_id: number | null; tvdb_id: number | null; imdb_id: string | null;
   title: string; synopsis_es: string | null; admin_locked: string[] | null; premiered: string | null;
+  title_es?: string | null;
 };
+
+// Idiomas cuyo título se deja como está (inglés y lenguas de España).
+const IDIOMAS_TITULO_PROPIO = new Set(["en", "es", "ca", "eu", "gl"]);
+
+// Títulos de TMDB: original, inglés y español. El que se ve solo cambia
+// en series de otros idiomas: inglés y, si no hay, el original.
+function titulos(tm: any, actual: string, esGuardado: string | null | undefined) {
+  const trad: any[] = tm?.translations?.translations ?? [];
+  const nombre = (lang: string, pais?: string): string | null =>
+    trad.find((t) => t.iso_639_1 === lang && (!pais || t.iso_3166_1 === pais) && t.data?.name?.trim())
+      ?.data.name.trim() ?? null;
+  const original = String(tm?.original_name ?? "").trim() || null;
+  const lang = String(tm?.original_language ?? "").trim() || null;
+  const en = nombre("en", "US") || nombre("en") || (lang === "en" ? original : null);
+  let es = nombre("es", "ES") || nombre("es") || (lang && ["es", "ca", "eu", "gl"].includes(lang) ? original : null);
+  if (!es && esGuardado) es = esGuardado;
+  if (!es && actual && actual !== original && actual !== en) es = actual; // no perder el título en español
+  const noLatino = (t: string | null) => !!t && /[^\u0001-\u024F\u1E00-\u1EFF\u2000-\u206F]/.test(t);
+  const visible = !lang || IDIOMAS_TITULO_PROPIO.has(lang) ? actual
+    : en ? en
+    : noLatino(original) && actual && !noLatino(actual) ? actual
+    : original || actual;
+  return { original_title: original, original_language: lang, title_en: en, title_es: es, title: visible };
+}
 
 async function findTmdbId(tv: any | null, row: ShowRow): Promise<number | null> {
   const imdb = tv?.externals?.imdb ?? row.imdb_id;
@@ -265,7 +290,7 @@ async function syncShow(db: Db, row: ShowRow): Promise<string> {
   }
   const tm = tmdbId
     ? await tmdb(`/tv/${tmdbId}`, {
-      append_to_response: "videos,external_ids,watch/providers,credits",
+      append_to_response: "videos,external_ids,watch/providers,credits,translations",
       include_video_language: "es,en,null",
     })
     : null;
@@ -362,6 +387,11 @@ async function syncShow(db: Db, row: ShowRow): Promise<string> {
   if (tv?.id) patch.tvmaze_id = tv.id;
   if (tmdbId) patch.tmdb_id = tmdbId;
   if (!row.tvmaze_id && !tv && tm?.name) patch.title = tm.name;
+  if (tm) {
+    const t = titulos(tm, String(patch.title ?? row.title ?? ""), row.title_es);
+    Object.assign(patch, { original_title: t.original_title, original_language: t.original_language, title_en: t.title_en, title_es: t.title_es });
+    if (t.title && t.title !== row.title) patch.title = t.title;
+  }
 
   // Lo que la administradora ha cambiado a mano no se toca.
   const lockMap: Record<string, string[]> = {
@@ -588,6 +618,9 @@ async function discoverStep(db: Db, deadline: number) {
         imdb_id: ext?.imdb_id ?? null,
         tvdb_id: ext?.tvdb_id ?? null,
         title: item.name,
+        original_title: item.original_name || null,
+        original_language: item.original_language || null,
+        title_es: item.name && item.name !== item.original_name ? item.name : null,
         tv_type: "scripted",
         premiered: item.first_air_date || null,
         poster_url: item.poster_path ? `${IMG}/w500${item.poster_path}` : null,
@@ -612,7 +645,7 @@ async function syncBatch(db: Db, started: number) {
   // Primero las nunca sincronizadas; luego las que están en emisión (cada 12 h); el resto cada 3 días.
   const { data: shows, error } = await db
     .from("shows")
-    .select("id, tvmaze_id, tmdb_id, tvdb_id, imdb_id, title, synopsis_es, admin_locked, premiered, tv_status, tv_type")
+    .select("id, tvmaze_id, tmdb_id, tvdb_id, imdb_id, title, title_es, synopsis_es, admin_locked, premiered, tv_status, tv_type")
     .or("tv_type.is.null,tv_type.neq.movie")
     .or(
       `tv_synced_at.is.null,and(tv_status.in.(Running,"To Be Determined","In Development",Pilot),tv_synced_at.lt.${iso(12 * 3600e3)}),tv_synced_at.lt.${iso(72 * 3600e3)}`,
@@ -662,7 +695,7 @@ Deno.serve(async (req) => {
     if (body.mode === "show") {
       const { data: row } = await db
         .from("shows")
-        .select("id, tvmaze_id, tmdb_id, tvdb_id, imdb_id, title, synopsis_es, admin_locked, premiered")
+        .select("id, tvmaze_id, tmdb_id, tvdb_id, imdb_id, title, title_es, synopsis_es, admin_locked, premiered")
         .eq("id", Number(body.showId))
         .maybeSingle();
       if (!row) return json({ error: "Serie no encontrada" }, 404);

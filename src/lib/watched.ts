@@ -1,5 +1,5 @@
 import { supabase } from '@/lib/supabase';
-import type { ShowProgress, WatchStats } from '@/lib/types';
+import type { EstadoSeguir, SeguirItem, ShowProgress, WatchStats } from '@/lib/types';
 
 // Episodios vistos. Con cuenta se guardan en la nube; sin cuenta, en este dispositivo.
 const LOCAL_KEY = 'serieverse_vistos';
@@ -64,6 +64,23 @@ export async function fetchProgress(): Promise<ShowProgress[]> {
   const { data, error } = await supabase.rpc('my_progress');
   if (error) throw new Error(error.message);
   return (data ?? []) as ShowProgress[];
+}
+
+export async function fetchSeguir(): Promise<SeguirItem[]> {
+  const { data, error } = await supabase.rpc('my_seguir');
+  if (error) throw new Error(error.message);
+  return (data ?? []) as SeguirItem[];
+}
+
+/** Pausa, quita o retoma una serie en Seguir viendo. Con null vuelve a como estaba. */
+export async function setEstadoSeguir(showId: number, estado: EstadoSeguir | null): Promise<void> {
+  const uid = await userId();
+  if (!uid) throw new Error('Inicia sesión');
+  const { error } = estado
+    ? await supabase.from('user_seguir').upsert({ user_id: uid, show_id: showId, estado, cambiado: new Date().toISOString() }, { onConflict: 'user_id,show_id' })
+    : await supabase.from('user_seguir').delete().eq('user_id', uid).eq('show_id', showId);
+  if (error) throw new Error(error.message);
+  notifyChange();
 }
 
 export async function fetchStats(): Promise<WatchStats | null> {

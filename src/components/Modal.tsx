@@ -1,3 +1,4 @@
+import Capa from '@/components/Capa';
 import { useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { animacionesActivas, vibrar } from '@/lib/animaciones';
@@ -112,6 +113,7 @@ export default function Modal({ title, onClose, children, maxWidth = 'max-w-2xl'
   const arriba = desde === 'arriba';
 
   return (
+    <Capa>
     <div
       ref={velo}
       className={`sv-velo fixed inset-0 z-50 flex justify-center bg-slate-950/60 sm:items-center sm:p-4 sm:backdrop-blur-sm ${arriba ? 'items-start p-3 pt-[max(12px,env(safe-area-inset-top))]' : 'items-end'}`}
@@ -145,5 +147,6 @@ export default function Modal({ title, onClose, children, maxWidth = 'max-w-2xl'
         <div ref={cuerpo} className="overflow-y-auto overscroll-contain p-5 sm:p-6">{children}</div>
       </div>
     </div>
+    </Capa>
   );
 }

@@ -1,14 +1,17 @@
+import Capa from '@/components/Capa';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { ChevronDown, Pencil, Trash2, X } from 'lucide-react';
 import { useAsyncData } from '@/hooks/useAsyncData';
 import {
-  addManualEpisode,
   deleteEpisode,
+  explicarError,
+  guardarEpisodioNuevo,
   fetchAppSettings,
   updateEpisode,
   upsertAppSetting,
 } from '@/lib/admin';
 import { formatDate } from '@/lib/format';
+import { avisar } from '@/lib/animaciones';
 import { SPECIAL_TAG_LABELS, SPECIAL_TAG_STYLES } from '@/lib/catalog';
 import type { Episode, EpisodeRole, SpecialTag } from '@/lib/types';
 
@@ -278,8 +281,8 @@ export default function AdminEpisodeEditor({
       setEditingSeasonNum(null);
       await settingsState.reload();
       onChanged();
-    } catch {
-      setError('No se pudo guardar la información de la temporada.');
+    } catch (e) {
+      setError(`No se pudo guardar la información de la temporada. ${explicarError(e)}`);
     } finally {
       setSavingSeason(false);
     }
@@ -321,8 +324,8 @@ export default function AdminEpisodeEditor({
       });
       setEditingId(null);
       onChanged();
-    } catch {
-      setError('No se pudo guardar el episodio.');
+    } catch (e) {
+      setError(`No se pudo guardar el episodio. ${explicarError(e)}`);
     } finally {
       setSaving(false);
     }
@@ -334,8 +337,8 @@ export default function AdminEpisodeEditor({
     try {
       await deleteEpisode(episode.tvmaze_episode_id);
       onChanged();
-    } catch {
-      setError('No se pudo eliminar el episodio.');
+    } catch (e) {
+      setError(`No se pudo eliminar el episodio. ${explicarError(e)}`);
     }
   };
 
@@ -355,30 +358,27 @@ export default function AdminEpisodeEditor({
     setSaving(true);
     setError(null);
     try {
-      const createdId = await addManualEpisode({
+      const resultado = await guardarEpisodioNuevo({
         showId: show.id,
         season: seasonNum,
         number: epNum,
         name: newEpName.trim() || `Episodio ${epNum}`,
         airdate: newEpAirdate || null,
         runtime: newEpRuntime.trim() ? Number(newEpRuntime) : null,
+        role_override: newEpRole,
+        special_tag: newEpSpecialTag || null,
       });
-
-      if (createdId && (newEpRole !== 'regular' || newEpSpecialTag)) {
-        await updateEpisode(createdId, {
-          name: newEpName.trim() || `Episodio ${epNum}`,
-          airdate: newEpAirdate || null,
-          runtime: newEpRuntime.trim() ? Number(newEpRuntime) : null,
-          role_override: newEpRole,
-          special_tag: newEpSpecialTag || null,
-        });
-      }
+      avisar(
+        resultado.existia
+          ? `T${seasonNum} · E${epNum} ya existía: he actualizado sus datos`
+          : `Guardado: T${seasonNum} · E${epNum}`,
+      );
 
       setShowAddModal(false);
       setOpenSeason(seasonNum);
       onChanged();
-    } catch {
-      setError('No se pudo añadir el episodio.');
+    } catch (e) {
+      setError(`No se pudo añadir el episodio. ${explicarError(e)}`);
     } finally {
       setSaving(false);
     }
@@ -386,20 +386,21 @@ export default function AdminEpisodeEditor({
 
   return (
     <div className="space-y-4 rounded-2xl border border-pastel-accent/25 bg-pastel-cream/60 p-4 dark:bg-slate-800/60">
-      {error && (
+      {error && !showAddModal && (
         <p role="alert" className="rounded-xl bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700">
           {error}
         </p>
       )}
 
       {showAddModal && (
-        <div
+        <Capa>
+<div
           role="dialog"
           aria-modal="true"
           aria-label="Añadir episodio"
           className="sv-velo fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
         >
-          <div className="sv-hoja w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+          <div className="sv-hoja max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
             <div className="mb-4 flex items-center justify-between gap-2">
               <h4 className="text-base font-black text-slate-900 dark:text-white">
                 Añadir episodio · {show.title}
@@ -511,6 +512,12 @@ export default function AdminEpisodeEditor({
                 </label>
               </div>
 
+              {error && (
+                <p key={error} role="alert" className="sv-sacude rounded-xl bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-200">
+                  {error}
+                </p>
+              )}
+
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
@@ -530,6 +537,7 @@ export default function AdminEpisodeEditor({
             </form>
           </div>
         </div>
+</Capa>
       )}
 
       {seasons.length === 0 ? (

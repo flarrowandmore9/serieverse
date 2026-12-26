@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Eye, Info, Layers, Pencil, Play, Plus, Star } from 'lucide-react';
+import { Check, Eye, Info, Layers, Pencil, Play, Plus, Sparkles, Star } from 'lucide-react';
 import TrailerModal from '@/components/TrailerModal';
 import ActorModal from '@/components/ActorModal';
 import { fetchWatchedIds, onWatchedChange, setWatched } from '@/lib/watched';
@@ -10,11 +10,14 @@ import { useMarcaDeslizante } from '@/hooks/useMarcaDeslizante';
 import ListToggle from '@/components/ListToggle';
 import AdminEpisodeEditor from '@/components/AdminEpisodeEditor';
 import ShowSeasons from '@/components/ShowSeasons';
+import ShowExtras from '@/components/ShowExtras';
+import { fetchEspeciales } from '@/lib/extras';
 import EditShowForm from '@/components/EditShowForm';
 import { ErrorState, LoadingState } from '@/components/PageStates';
 import { useAuth } from '@/context/AuthContext';
 import { useAsyncData } from '@/hooks/useAsyncData';
 import { fetchEpisodes, fetchShow } from '@/lib/catalog';
+import type { Show } from '@/lib/types';
 import { extractShowExtras, formatDate, formatPlatforms, statusLabel } from '@/lib/format';
 
 type ShowDetailModalProps = {
@@ -36,12 +39,12 @@ const showTypeLabels: Record<string, string> = {
 export default function ShowDetailModal({ showId, onClose, onRequireLogin, onOpenShow }: ShowDetailModalProps) {
   const { isAdmin } = useAuth();
   const [editing, setEditing] = useState(false);
-  const [activeTab, setActiveTab] = useState<'info' | 'seasons'>('info');
+  const [activeTab, setActiveTab] = useState<'info' | 'seasons' | 'extras'>('info');
   // Al cambiar de pestaña, el subrayado se desliza y el contenido entra desde su lado.
   const [tabMovida, setTabMovida] = useState(false);
   const pestanas = useRef<HTMLDivElement>(null);
   const subrayado = useRef<HTMLSpanElement>(null);
-  const cambiarTab = (t: 'info' | 'seasons') => {
+  const cambiarTab = (t: 'info' | 'seasons' | 'extras') => {
     setTabMovida(true);
     setActiveTab(t);
   };
@@ -59,7 +62,11 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin, onOpe
   }, [showId]);
 
   const show = detail.data?.show ?? null;
-  useMarcaDeslizante(pestanas, subrayado, '[aria-selected="true"]', `${activeTab}|${Boolean(detail.data)}|${editing}`);
+  // Especiales: aparte, para que un fallo aquí no impida ver la serie.
+  const especiales = useAsyncData(() => fetchEspeciales(showId), [showId]);
+  const listaEspeciales = especiales.data ?? [];
+  const verEspeciales = isAdmin || listaEspeciales.length > 0;
+  useMarcaDeslizante(pestanas, subrayado, '[aria-selected="true"]', `${activeTab}|${Boolean(detail.data)}|${editing}|${verEspeciales}`);
 
   const loadWatched = useCallback(() => {
     fetchWatchedIds(showId)
@@ -138,6 +145,8 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin, onOpe
                     <span className="rounded-lg bg-pastel-gold px-2.5 py-1 text-xs font-bold text-amber-800">Miniserie</span>
                   )}
                 </div>
+
+                <OtrosTitulos show={show} />
 
                 <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-500 dark:text-slate-400">
                   <span><span className="font-semibold text-slate-700 dark:text-slate-300">Estreno:</span> {formatDate(show.premiered)}</span>
@@ -223,16 +232,16 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin, onOpe
           </div>
 
           <div className="border-b border-slate-200 dark:border-slate-800">
-            <div ref={pestanas} role="tablist" aria-label="Contenido de la serie" className="relative flex items-center gap-6">
+            <div ref={pestanas} role="tablist" aria-label="Contenido de la serie" className="relative flex items-center gap-4 sm:gap-6">
               <span ref={subrayado} aria-hidden="true" className="sv-marca -bottom-px h-0.5 rounded-full bg-pastel-accent" />
               <button
                 type="button"
                 role="tab"
                 aria-selected={activeTab === 'info'}
                 onClick={() => cambiarTab('info')}
-                className={`flex items-center gap-1.5 px-0.5 pb-3 text-sm font-bold transition-colors duration-300 ${activeTab === 'info' ? 'text-pastel-accent' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'}`}
+                className={`flex items-center gap-1.5 whitespace-nowrap px-0.5 pb-3 text-sm font-bold transition-colors duration-300 ${activeTab === 'info' ? 'text-pastel-accent' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'}`}
               >
-                <Info className="h-4 w-4" />
+                <Info className={`h-4 w-4 ${verEspeciales ? 'max-[400px]:hidden' : ''}`} />
                 Información
               </button>
               <button
@@ -240,11 +249,23 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin, onOpe
                 role="tab"
                 aria-selected={activeTab === 'seasons'}
                 onClick={() => cambiarTab('seasons')}
-                className={`flex items-center gap-1.5 px-0.5 pb-3 text-sm font-bold transition-colors duration-300 ${activeTab === 'seasons' ? 'text-pastel-accent' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'}`}
+                className={`flex items-center gap-1.5 whitespace-nowrap px-0.5 pb-3 text-sm font-bold transition-colors duration-300 ${activeTab === 'seasons' ? 'text-pastel-accent' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'}`}
               >
-                <Layers className="h-4 w-4" />
+                <Layers className={`h-4 w-4 ${verEspeciales ? 'max-[400px]:hidden' : ''}`} />
                 Temporadas ({detail.data?.episodes.length ? new Set(detail.data.episodes.map((episode) => episode.season)).size : 0})
               </button>
+              {verEspeciales && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'extras'}
+                  onClick={() => cambiarTab('extras')}
+                  className={`flex items-center gap-1.5 whitespace-nowrap px-0.5 pb-3 text-sm font-bold transition-colors duration-300 ${activeTab === 'extras' ? 'text-pastel-accent' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'}`}
+                >
+                  <Sparkles className="h-4 w-4 max-[400px]:hidden" />
+                  Especiales ({listaEspeciales.length})
+                </button>
+              )}
             </div>
           </div>
 
@@ -278,6 +299,21 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin, onOpe
                     ))}
                   </ul>
                 </div>
+              )}
+            </section>
+          ) : activeTab === 'extras' && verEspeciales ? (
+            <section key="extras" className="v-der space-y-4">
+              <h3 className="sr-only">Especiales</h3>
+              {especiales.error ? (
+                <ErrorState message={especiales.error} onRetry={especiales.reload} />
+              ) : (
+                <ShowExtras
+                  showId={show.id}
+                  showTitle={show.title}
+                  especiales={listaEspeciales}
+                  isAdmin={isAdmin}
+                  onChanged={especiales.reload}
+                />
               )}
             </section>
           ) : (
@@ -348,5 +384,25 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin, onOpe
         />
       )}
     </Modal>
+  );
+}
+/** «Título original» y «En España» cuando no coinciden con el que se ve. */
+function OtrosTitulos({ show }: { show: Show }) {
+  const visto = (show.title ?? '').trim().toLowerCase();
+  const filas: [string, string][] = [];
+  const original = show.original_title?.trim();
+  const es = show.title_es?.trim();
+  if (original && original.toLowerCase() !== visto) filas.push(['Título original', original]);
+  if (es && es.toLowerCase() !== visto && es.toLowerCase() !== original?.toLowerCase()) filas.push(['En España', es]);
+  if (!filas.length) return null;
+  return (
+    <p className="flex flex-wrap items-center gap-x-3 gap-y-1 break-words text-sm text-slate-500 dark:text-slate-400">
+      {filas.map(([etiqueta, valor], i) => (
+        <span key={etiqueta} className="min-w-0">
+          {i > 0 && <span aria-hidden="true" className="mr-3">·</span>}
+          <span className="font-semibold text-slate-700 dark:text-slate-300">{etiqueta}:</span> <span lang={etiqueta === 'En España' ? 'es' : show.original_language ?? undefined}>{valor}</span>
+        </span>
+      ))}
+    </p>
   );
 }

@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { Check, ChevronDown, Loader2, Play } from 'lucide-react';
+import { Check, ChevronDown, Loader2, Pause, Play, X } from 'lucide-react';
 import { useAsyncData } from '@/hooks/useAsyncData';
 import { formatDate, toIsoDate } from '@/lib/format';
 import Cartel from '@/components/Cartel';
 import Cuenta from '@/components/Cuenta';
-import { fetchProgress, fetchStats, onWatchedChange, setWatched } from '@/lib/watched';
+import { fetchSeguir, fetchStats, onWatchedChange, setEstadoSeguir, setWatched } from '@/lib/watched';
+import { useMarcaDeslizante } from '@/hooks/useMarcaDeslizante';
 import { avisar, vibrar } from '@/lib/animaciones';
-import type { ShowProgress } from '@/lib/types';
+import type { EstadoSeguir, SeguirItem } from '@/lib/types';
 
 // Cerrado por defecto: con muchas series ocupa una sola línea. Se recuerda en este dispositivo.
 const CLAVE_ABIERTO = 'serieverse_seguir_viendo_abierto';
@@ -23,15 +24,6 @@ function leerAbierto(): boolean {
 type ContinueWatchingProps = {
   onOpenShow: (showId: number) => void;
 };
-
-function nextLabel(p: ShowProgress, today: string): string {
-  if (!p.next_episode_id) {
-    return p.upcoming_airdate ? `Al día · siguiente el ${formatDate(p.upcoming_airdate)}` : 'Al día';
-  }
-  const code = `T${p.next_season}·E${p.next_number}`;
-  if (p.next_airdate && p.next_airdate > today) return `${code} · se emite el ${formatDate(p.next_airdate)}`;
-  return p.next_name ? `${code} · ${p.next_name}` : code;
-}
 
 /** Fila que se arrastra hacia la derecha para marcar el siguiente episodio como visto. */
 function FilaDeslizable({ activa, brilla, onMarcar, children, className, style }: { activa: boolean; brilla: boolean; onMarcar: () => void; children: ReactNode; className: string; style?: CSSProperties }) {
@@ -104,11 +96,67 @@ function FilaDeslizable({ activa, brilla, onMarcar, children, className, style }
   );
 }
 
+// Filtros de la lista desplegada. Cada serie está en uno solo de los tres últimos.
+type Filtro = 'todas' | 'siguiente' | 'proximos' | 'retomar';
+const FILTROS: { id: Filtro; nombre: string }[] = [
+  { id: 'todas', nombre: 'Todas' },
+  { id: 'siguiente', nombre: 'Ver a continuación' },
+  { id: 'proximos', nombre: 'Próximos' },
+  { id: 'retomar', nombre: 'Para retomar' },
+];
+const DIAS_RETOMAR = 30;
+const DIA = 864e5;
+
+type Fila = SeguirItem & { grupo: Exclude<Filtro, 'todas'>; pausada: boolean; diasSinVer: number | null };
+
+/** Reparte cada serie empezada en su grupo. Las quitadas no salen. */
+function repartir(items: SeguirItem[], hoy: string, ahora: number): Fila[] {
+  const filas: Fila[] = [];
+  for (const p of items) {
+    if (p.watched <= 0 || (p.next_episode_id === null && p.upcoming_airdate === null)) continue;
+    // Un cambio de estado vale hasta que se vuelve a ver un episodio.
+    const vigente = p.estado && p.estado_cambiado && (!p.last_watched_at || p.estado_cambiado >= p.last_watched_at) ? p.estado : null;
+    if (vigente === 'quitada') continue;
+    const emitido = Boolean(p.next_episode_id && p.next_airdate && p.next_airdate <= hoy);
+    const ultima = Math.max(
+      p.last_watched_at ? Date.parse(p.last_watched_at) : 0,
+      vigente === 'retomada' && p.estado_cambiado ? Date.parse(p.estado_cambiado) : 0,
+    );
+    const diasSinVer = ultima ? Math.floor((ahora - ultima) / DIA) : null;
+    let grupo: Fila['grupo'];
+    if (vigente === 'pausada') grupo = 'retomar';
+    else if (!emitido) grupo = 'proximos';
+    else grupo = diasSinVer !== null && diasSinVer > DIAS_RETOMAR ? 'retomar' : 'siguiente';
+    filas.push({ ...p, grupo, pausada: vigente === 'pausada', diasSinVer });
+  }
+  return filas;
+}
+
+function diasHasta(fecha: string, hoy: string): number {
+  return Math.round((Date.parse(fecha) - Date.parse(hoy)) / DIA);
+}
+
+/** «8 ene · en 15 días», «Mañana», «Hoy». */
+function cuandoSale(fecha: string | null, hoy: string): string {
+  if (!fecha) return 'Fecha por confirmar';
+  const d = diasHasta(fecha, hoy);
+  if (d <= 0) return 'Hoy';
+  if (d === 1) return `${formatDate(fecha)} · mañana`;
+  return `${formatDate(fecha)} · en ${d} días`;
+}
+
+function episodio(numero: number | null, nombre: string | null): string {
+  if (numero === null) return '';
+  return nombre ? `E${numero} · ${nombre}` : `E${numero}`;
+}
+
 // «Seguir viendo» y estadísticas, calculados en la base de datos a partir de los episodios vistos.
 export default function ContinueWatching({ onOpenShow }: ContinueWatchingProps) {
-  const progress = useAsyncData(fetchProgress, []);
+  const progress = useAsyncData(fetchSeguir, []);
   const stats = useAsyncData(fetchStats, []);
   const [busy, setBusy] = useState<number | null>(null);
+  const [filtro, setFiltro] = useState<Filtro>('siguiente');
+  const [fallo, setFallo] = useState<string | null>(null);
   // La fila que acaba de cambiar brilla y su episodio salta.
   const [cambiada, setCambiada] = useState<{ id: number; vez: number } | null>(null);
   useEffect(() => {
@@ -130,6 +178,7 @@ export default function ContinueWatching({ onOpenShow }: ContinueWatchingProps) 
   const alternar = () => {
     const siguiente = !abierto;
     setAbierto(siguiente);
+    if (siguiente) setFiltro('siguiente');
     vibrar();
     try {
       if (siguiente) localStorage.setItem(CLAVE_ABIERTO, '1');
@@ -149,28 +198,69 @@ export default function ContinueWatching({ onOpenShow }: ContinueWatchingProps) 
     [progress.reload, stats.reload],
   );
 
-  const started = (progress.data ?? [])
-    .filter((p) => p.watched > 0 && (p.next_episode_id !== null || p.upcoming_airdate !== null))
-    .sort((a, b) => (b.last_watched_at ?? '').localeCompare(a.last_watched_at ?? ''));
+  const started = repartir(progress.data ?? [], today, Date.now()).sort((a, b) =>
+    (b.last_watched_at ?? '').localeCompare(a.last_watched_at ?? ''),
+  );
+  const cuenta: Record<Filtro, number> = {
+    todas: started.length,
+    siguiente: started.filter((p) => p.grupo === 'siguiente').length,
+    proximos: started.filter((p) => p.grupo === 'proximos').length,
+    retomar: started.filter((p) => p.grupo === 'retomar').length,
+  };
+  const visibles = filtro === 'todas' ? started : started.filter((p) => p.grupo === filtro);
+  // Próximos: el que antes se emite, primero.
+  if (filtro === 'proximos') {
+    visibles.sort((a, b) => (a.next_airdate ?? a.upcoming_airdate ?? '9999').localeCompare(b.next_airdate ?? b.upcoming_airdate ?? '9999'));
+  }
 
-  const markNext = async (p: ShowProgress) => {
+  const pastillas = useRef<HTMLDivElement>(null);
+  const marca = useRef<HTMLSpanElement>(null);
+  useMarcaDeslizante(pastillas, marca, '[data-filtro][aria-pressed="true"]', `${filtro}|${lista}|${abierto}|${cuenta.todas}`, { vertical: true });
+
+  const markNext = async (p: SeguirItem) => {
     if (!p.next_episode_id || busy) return;
-    const episodio = p.next_episode_id;
+    const episodioId = p.next_episode_id;
     setBusy(p.show_id);
+    setFallo(null);
     try {
-      await setWatched([episodio], true);
+      await setWatched([episodioId], true);
       vibrar('ok');
       setCambiada({ id: p.show_id, vez: Date.now() });
       avisar(`Visto: ${p.title} T${p.next_season}·E${p.next_number}`, {
-        deshacer: () => void setWatched([episodio], false),
+        deshacer: () => void setWatched([episodioId], false),
       });
+    } catch {
+      setFallo('No se pudo guardar. Revisa la conexión e inténtalo otra vez.');
     } finally {
       setBusy(null);
     }
   };
 
+  const cambiarEstado = async (p: Fila, estado: EstadoSeguir) => {
+    setFallo(null);
+    const anterior = p.estado;
+    try {
+      await setEstadoSeguir(p.show_id, estado);
+      vibrar();
+      const textos: Record<EstadoSeguir, string> = {
+        retomada: `${p.title} vuelve a Seguir viendo`,
+        pausada: `${p.title} en pausa`,
+        quitada: `${p.title} quitada de Seguir viendo`,
+      };
+      avisar(textos[estado], { deshacer: () => void setEstadoSeguir(p.show_id, anterior) });
+    } catch {
+      setFallo('No se pudo guardar. Revisa la conexión e inténtalo otra vez.');
+    }
+  };
+
   const s = stats.data;
   const hours = s ? Math.round(s.minutes / 60) : 0;
+  const vacio: Record<Filtro, string> = {
+    todas: 'No hay series en Seguir viendo.',
+    siguiente: 'No tienes episodios emitidos pendientes. Mira «Próximos» o «Para retomar».',
+    proximos: 'Ninguna serie al día está esperando episodio.',
+    retomar: 'No hay series paradas desde hace más de 30 días.',
+  };
 
   return (
     <div className="space-y-6">
@@ -215,11 +305,41 @@ export default function ContinueWatching({ onOpenShow }: ContinueWatchingProps) 
           <div className={`sv-acordeon ${abierto ? 'abierto' : ''}`} aria-hidden={!abierto}>
             <div>
           {lista && (
-          <ul className="grid gap-3 pt-3 sm:grid-cols-2 xl:grid-cols-3">
-            {started.map((p, i) => {
-              const pct = p.aired > 0 ? Math.min(100, (p.watched / p.aired) * 100) : 0;
+          <div className="space-y-3 pt-3">
+            <div ref={pastillas} role="group" aria-label="Filtrar Seguir viendo" className="relative flex flex-wrap items-center gap-2">
+              <span ref={marca} aria-hidden="true" className="sv-marca rounded-full bg-pastel-accent shadow-sm" />
+              {FILTROS.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  data-filtro
+                  aria-pressed={filtro === f.id}
+                  onClick={() => {
+                    setFiltro(f.id);
+                    vibrar();
+                  }}
+                  className={`relative z-[1] whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm font-semibold transition-colors duration-300 ${filtro === f.id ? 'text-white ring-1 ring-transparent' : 'bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-pastel-rose/40 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700'}`}
+                >
+                  {f.nombre} <span className={`tabular-nums ${filtro === f.id ? 'text-white/85' : 'text-slate-400'}`}>· {cuenta[f.id]}</span>
+                </button>
+              ))}
+            </div>
+            {fallo && (
+              <p key={fallo} role="alert" className="sv-sacude rounded-xl bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-200">{fallo}</p>
+            )}
+            {visibles.length === 0 ? (
+              <p className="rounded-2xl border border-dashed border-slate-300 px-4 py-6 text-center text-sm text-slate-500 dark:border-slate-700">{vacio[filtro]}</p>
+            ) : (
+          <ul key={filtro} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {visibles.map((p, i) => {
               const canMark = Boolean(p.next_episode_id && p.next_airdate && p.next_airdate <= today);
               const brilla = cambiada?.id === p.show_id;
+              const pct = p.season_aired > 0 ? Math.min(100, (p.season_watched / p.season_aired) * 100) : 0;
+              const esProximo = p.grupo === 'proximos';
+              const ep = p.next_episode_id
+                ? episodio(p.next_number, p.next_name)
+                : episodio(p.upcoming_number, p.upcoming_name);
+              const fecha = p.next_episode_id ? p.next_airdate : p.upcoming_airdate;
               return (
                 <FilaDeslizable
                   key={p.show_id}
@@ -237,43 +357,63 @@ export default function ContinueWatching({ onOpenShow }: ContinueWatchingProps) 
                   >
                     <Cartel url={p.poster_url} tam="sm" icono="h-5 w-5" />
                   </button>
-                  <div className="min-w-0 flex-1">
-                    <button type="button" onClick={() => onOpenShow(p.show_id)} className="block max-w-full truncate text-left text-sm font-bold text-slate-900 hover:text-pastel-accent dark:text-white">
-                      {p.title}
-                    </button>
-                    <p className={`truncate text-xs text-slate-500 dark:text-slate-400 ${brilla ? 'sv-brilla' : ''}`}>{nextLabel(p, today)}</p>
-                    <div className="mt-2 flex items-center gap-2 text-[11px] font-semibold text-slate-500">
-                      <span className="relative h-1.5 flex-1 rounded-full bg-slate-200 dark:bg-slate-700">
-                        <span className={`sv-carga block h-full rounded-full bg-pastel-accent transition-[width] duration-700 ease-out ${canMark ? 'sv-viva' : ''}`} style={{ width: `${pct}%`, '--i': i } as CSSProperties} />
-                        {/* el «play» recorre la barra hasta donde vas y, si queda algo por ver, tiembla un poco */}
-                        <span
-                          aria-hidden="true"
-                          className={`sv-punta absolute top-1/2 -ml-1.5 -mt-1.5 text-pastel-accent transition-[left] duration-700 ease-out ${canMark ? 'tiembla' : ''}`}
-                          style={{ left: `${pct}%`, '--i': i } as CSSProperties}
-                        >
-                          <Play className="h-3 w-3 fill-current" />
-                        </span>
-                      </span>
-                      <span className="tabular-nums">
-                        <span key={p.watched} className={brilla ? 'sv-pop inline-block' : ''}>{p.watched}</span>/{p.aired}
-                      </span>
-                    </div>
-                    {canMark && (
-                      <button
-                        type="button"
-                        disabled={busy === p.show_id}
-                        onClick={() => markNext(p)}
-                        className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 ring-1 ring-slate-200 transition hover:text-pastel-accent hover:ring-pastel-accent disabled:opacity-60 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700"
-                      >
-                        {busy === p.show_id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" strokeWidth={3} />}
-                        Marcar T{p.next_season}·E{p.next_number} como visto
+                  <div className="flex min-w-0 flex-1 flex-col justify-center gap-1">
+                    <div className="flex items-start gap-2">
+                      <button type="button" onClick={() => onOpenShow(p.show_id)} className="min-w-0 flex-1 truncate text-left text-sm font-bold text-slate-900 hover:text-pastel-accent dark:text-white">
+                        {p.title}
                       </button>
+                      {canMark && (
+                        <button
+                          type="button"
+                          disabled={busy === p.show_id}
+                          onClick={() => markNext(p)}
+                          aria-label={`Marcar ${p.title} T${p.next_season}·E${p.next_number} como visto`}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-pastel-lavender px-2.5 py-1 text-[11px] font-bold text-violet-900 transition hover:bg-pastel-accent hover:text-white disabled:opacity-60 dark:bg-pastel-lavenderDark dark:text-violet-100"
+                        >
+                          {busy === p.show_id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Check className="h-3 w-3" strokeWidth={3} />}
+                          Visto
+                        </button>
+                      )}
+                    </div>
+                    {ep && <p className={`truncate text-xs text-slate-500 dark:text-slate-400 ${brilla ? 'sv-brilla' : ''}`}>{ep}</p>}
+                    {esProximo && (
+                      <p className="truncate text-[11px] font-semibold text-pastel-accent">{cuandoSale(fecha, today)}</p>
+                    )}
+                    {p.grupo === 'retomar' && (
+                      <p className="truncate text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                        {p.pausada ? 'En pausa' : p.diasSinVer !== null ? `Sin ver desde hace ${p.diasSinVer} días` : 'Sin ver desde hace tiempo'}
+                      </p>
+                    )}
+                    {p.season !== null && (
+                      <div className="mt-1 flex items-center gap-2" title={`Temporada ${p.season}: ${p.season_watched} de ${p.season_aired} emitidos vistos`}>
+                        <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+                          <span className={`sv-carga block h-full rounded-full bg-pastel-accent transition-[width] duration-700 ease-out ${canMark ? 'sv-viva' : ''}`} style={{ width: `${pct}%`, '--i': i } as CSSProperties} />
+                        </span>
+                        <span className="shrink-0 text-[11px] font-bold tabular-nums text-slate-500 dark:text-slate-400">S{p.season}</span>
+                      </div>
+                    )}
+                    {p.grupo === 'retomar' && (
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        <button type="button" onClick={() => cambiarEstado(p, 'retomada')} className="inline-flex items-center gap-1 rounded-full bg-pastel-accent px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-pastel-accentHover">
+                          <Play className="h-3 w-3 fill-current" /> Seguir
+                        </button>
+                        {!p.pausada && (
+                          <button type="button" onClick={() => cambiarEstado(p, 'pausada')} className="inline-flex items-center gap-1 rounded-full bg-pastel-lavender px-2.5 py-1 text-[11px] font-bold text-violet-900 transition hover:ring-2 hover:ring-pastel-accent/40 dark:bg-pastel-lavenderDark dark:text-violet-100">
+                            <Pause className="h-3 w-3" /> Pausar
+                          </button>
+                        )}
+                        <button type="button" onClick={() => cambiarEstado(p, 'quitada')} className="inline-flex items-center gap-1 rounded-full bg-pastel-rose px-2.5 py-1 text-[11px] font-bold text-rose-800 transition hover:ring-2 hover:ring-rose-300 dark:bg-pastel-roseDark dark:text-rose-200">
+                          <X className="h-3 w-3" /> Quitar
+                        </button>
+                      </div>
                     )}
                   </div>
                 </FilaDeslizable>
               );
             })}
           </ul>
+            )}
+          </div>
           )}
             </div>
           </div>

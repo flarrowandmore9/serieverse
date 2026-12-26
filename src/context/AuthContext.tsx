@@ -3,6 +3,7 @@ import type { Session } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import type { Profile } from '@/lib/types';
 import { fetchWidgetKey, uploadLocalWatched } from '@/lib/watched';
+import { subirEspecialesLocales } from '@/lib/extras';
 import { copiaAutomaticaSiToca } from '@/lib/backup';
 
 type AuthContextValue = {
@@ -43,6 +44,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (_event === 'SIGNED_IN' || _event === 'INITIAL_SESSION') {
             // Los vistos guardados sin cuenta pasan a la cuenta, y los widgets del móvil reciben su clave.
             void uploadLocalWatched();
+            void subirEspecialesLocales();
             if (window.SerieVerseNativo?.guardarClave) {
               const key = await fetchWidgetKey();
               if (key) window.SerieVerseNativo.guardarClave(key, loaded?.name ?? '', loaded?.notify !== false);

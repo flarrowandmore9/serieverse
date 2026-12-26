@@ -1,9 +1,11 @@
+import Capa from '@/components/Capa';
 import { useState, type FormEvent } from 'react';
 import { Loader2, Trash2, X } from 'lucide-react';
-import { addEpisode, deleteEpisode, fetchAppSettings, updateEpisode, upsertAppSetting } from '@/lib/admin';
-import { fetchCatalog } from '@/lib/catalog';
+import { deleteEpisode, explicarError, fetchAppSettings, guardarEpisodioNuevo, updateEpisode, upsertAppSetting } from '@/lib/admin';
+import { fetchShow } from '@/lib/catalog';
+import { avisar } from '@/lib/animaciones';
 import { useAsyncData } from '@/hooks/useAsyncData';
-import ShowPicker from '@/components/ShowPicker';
+import ShowPicker, { type ShowPickerItem } from '@/components/ShowPicker';
 import type { CalendarEpisode, EpisodeRole, SpecialTag } from '@/lib/types';
 
 type AdminCalendarEditorProps = {
@@ -65,11 +67,11 @@ export default function AdminCalendarEditor({
   onClose,
   onSaved,
 }: AdminCalendarEditorProps) {
-  const shows = useAsyncData(() => fetchCatalog({ search: '', genre: '', sort: 'recent' }, 1000), []);
   const settingsState = useAsyncData(() => fetchAppSettings(), [mode]);
 
   const fixedShow = episode?.show ?? lockedShow ?? null;
-  const [showId, setShowId] = useState(fixedShow ? String(fixedShow.id) : '');
+  const [elegida, setElegida] = useState<ShowPickerItem | null>(fixedShow ? { id: fixedShow.id, title: fixedShow.title } : null);
+  const showId = elegida ? String(elegida.id) : '';
   const [season, setSeason] = useState(episode ? String(episode.season) : '1');
   const [number, setNumber] = useState(episode ? String(episode.number) : '1');
   const [name, setName] = useState(episode?.name ?? '');
@@ -86,14 +88,12 @@ export default function AdminCalendarEditor({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const showOptions = [...(shows.data ?? [])].sort((a, b) => a.title.localeCompare(b.title, 'es'));
-
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
     if (mode === 'spain_premiere') {
       const parsedShowId = Number(showId);
-      const chosenShow = showOptions.find((s) => s.id === parsedShowId);
+      const chosenShow = elegida;
       if (!chosenShow || !Number.isInteger(parsedShowId) || parsedShowId <= 0) {
         setError('Selecciona una serie.');
         return;
@@ -115,18 +115,22 @@ export default function AdminCalendarEditor({
         const currentMap = parseSpainPremieres(settingsState.data?.[SPAIN_PREMIERES_SETTING_KEY]);
         const nextMap: SpainPremieresMap = { ...currentMap };
         const dayList = [...(nextMap[esDate] ?? [])];
+        // El cartel y el título salen siempre de la propia serie.
+        const ficha = chosenShow.title && chosenShow.poster_url !== undefined ? null : await fetchShow(chosenShow.id).catch(() => null);
+        const titulo = chosenShow.title || ficha?.title;
+        if (!titulo) throw new Error('No se encontró el título de la serie.');
         dayList.push({
           id: chosenShow.id,
-          title: chosenShow.title,
-          poster_url: chosenShow.poster_url,
+          title: titulo,
+          poster_url: chosenShow.poster_url ?? ficha?.poster_url ?? null,
           season: seasonNum,
           platform: esPlatform.trim() || null,
         });
         nextMap[esDate] = dayList;
         await upsertAppSetting(SPAIN_PREMIERES_SETTING_KEY, JSON.stringify(nextMap));
         onSaved();
-      } catch {
-        setError('No se pudo guardar el estreno en España.');
+      } catch (e) {
+        setError(`No se pudo guardar el estreno en España. ${explicarError(e)}`);
       } finally {
         setBusy(false);
       }
@@ -137,17 +141,21 @@ export default function AdminCalendarEditor({
     const parsedSeason = Number(season);
     const parsedNumber = Number(number);
     const parsedRuntime = runtime.trim() ? Number(runtime) : null;
-    const valid =
-      Number.isInteger(parsedShowId) &&
-      parsedShowId > 0 &&
-      Number.isInteger(parsedSeason) &&
-      parsedSeason >= 0 &&
-      Number.isInteger(parsedNumber) &&
-      parsedNumber >= 1 &&
-      Boolean(airdate) &&
-      (parsedRuntime === null || (Number.isInteger(parsedRuntime) && parsedRuntime >= 0));
-    if (!valid) {
-      setError('Revisa la serie, la temporada, el episodio, la fecha y la duración.');
+    // Un mensaje por cada cosa que falte, para saber exactamente qué corregir.
+    const problema =
+      !Number.isInteger(parsedShowId) || parsedShowId <= 0
+        ? 'Elige la serie en el buscador.'
+        : !Number.isInteger(parsedSeason) || parsedSeason < 0
+          ? 'La temporada debe ser un número entero (0 para especiales).'
+          : !Number.isInteger(parsedNumber) || parsedNumber < 1
+            ? 'El episodio debe ser un número entero mayor que 0.'
+            : !airdate
+              ? 'Indica la fecha de emisión: en el calendario cada episodio va en su día.'
+              : parsedRuntime !== null && (!Number.isInteger(parsedRuntime) || parsedRuntime < 0)
+                ? 'La duración debe ser un número de minutos.'
+                : null;
+    if (problema) {
+      setError(problema);
       return;
     }
 
@@ -168,12 +176,22 @@ export default function AdminCalendarEditor({
       if (episode) {
         await updateEpisode(episode.tvmaze_episode_id, fields);
       } else {
-        const newId = await addEpisode({ ...fields, episode_type: null, special_tag: null });
-        if (fields.role_override || fields.special_tag) await updateEpisode(newId, fields);
+        const resultado = await guardarEpisodioNuevo({
+          showId: parsedShowId,
+          season: parsedSeason,
+          number: parsedNumber,
+          name: fields.name,
+          airdate: fields.airdate,
+          runtime: fields.runtime,
+          role_override: fields.role_override,
+          special_tag: fields.special_tag,
+        });
+        if (resultado.existia) avisar(`T${parsedSeason} · E${parsedNumber} ya existía: he actualizado sus datos`);
+        else avisar(`Guardado: T${parsedSeason} · E${parsedNumber}`);
       }
       onSaved();
-    } catch {
-      setError('No se pudo guardar el episodio. Revisa que no exista ya ese número en la temporada.');
+    } catch (e) {
+      setError(`No se pudo guardar el episodio. ${explicarError(e)}`);
     } finally {
       setBusy(false);
     }
@@ -187,8 +205,8 @@ export default function AdminCalendarEditor({
     try {
       await deleteEpisode(episode.tvmaze_episode_id);
       onSaved();
-    } catch {
-      setError('No se pudo eliminar el episodio.');
+    } catch (e) {
+      setError(`No se pudo eliminar el episodio. ${explicarError(e)}`);
     } finally {
       setBusy(false);
     }
@@ -198,7 +216,8 @@ export default function AdminCalendarEditor({
     mode === 'spain_premiere' ? 'Estreno en España' : episode ? 'Editar episodio' : 'Añadir episodio';
 
   return (
-    <div
+    <Capa>
+<div
       className="sv-velo fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-4 backdrop-blur-sm sm:items-center"
       role="dialog"
       aria-modal="true"
@@ -234,7 +253,7 @@ export default function AdminCalendarEditor({
                   {fixedShow.title}
                 </p>
               ) : (
-                <ShowPicker shows={showOptions} value={showId} onChange={setShowId} />
+                <ShowPicker selected={elegida} onChange={setElegida} />
               )}
             </div>
             <label className="space-y-1.5">
@@ -272,7 +291,7 @@ export default function AdminCalendarEditor({
                   {fixedShow.title}
                 </p>
               ) : (
-                <ShowPicker shows={showOptions} value={showId} onChange={setShowId} />
+                <ShowPicker selected={elegida} onChange={setElegida} />
               )}
             </div>
             <label className="space-y-1.5">
@@ -323,7 +342,7 @@ export default function AdminCalendarEditor({
         )}
 
         {error && (
-          <p role="alert" className="text-sm font-medium text-rose-700">
+          <p key={error} role="alert" className="sv-sacude rounded-xl bg-rose-50 px-3.5 py-2 text-sm font-medium text-rose-700 dark:bg-rose-950/60 dark:text-rose-200">
             {error}
           </p>
         )}
@@ -353,5 +372,6 @@ export default function AdminCalendarEditor({
         </div>
       </form>
     </div>
+</Capa>
   );
 }

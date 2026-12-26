@@ -151,7 +151,7 @@ export async function fetchCatalog(
     .select(conProgramas ? `${LIST_COLUMNS}, tv_type` : LIST_COLUMNS)
     .or(conProgramas ? 'tv_type.is.null,tv_type.neq.movie' : SOLO_SERIES);
   const term = search.trim();
-  if (term) query = query.ilike('title_search', `%${escapeLike(foldText(term))}%`);
+  if (term) query = query.ilike('titles_search', `%${escapeLike(foldText(term))}%`);
   if (genre) {
     const words = GENRE_SYNONYMS[genre] ?? [genre];
     query = query.or(words.map((w) => `genres.ilike.*${w.replace(/[,()*]/g, '')}*`).join(','));

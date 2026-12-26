@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Bookmark, CalendarDays, Clapperboard, LayoutGrid, LogIn, Moon, MessageSquare, Newspaper, Search, Shield, Sun, Tv, Download, UserRound, type LucideIcon } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useAppSettings } from '@/hooks/useAppSettings';
@@ -6,6 +6,7 @@ import { triggerCatalogSync } from '@/lib/admin';
 import type { ViewId } from '@/lib/types';
 import { useMarcaDeslizante } from '@/hooks/useMarcaDeslizante';
 import { useHayCarga } from '@/lib/franja';
+import { EFECTOS } from '@/lib/animaciones';
 
 
 type NavbarProps = {
@@ -211,8 +212,26 @@ function NavButton({ item, active, onClick, compact = false }: NavButtonProps) {
           : 'text-slate-700 hover:bg-pastel-rose/50 dark:text-slate-200 dark:hover:bg-pastel-roseDark/50'
       } ${compact ? 'whitespace-nowrap' : ''}`}
     >
-      <Icon className={`h-4 w-4 text-pastel-accent ${active ? `sv-i-${item.id}` : ''}`} />
-      {item.label}
+      {EFECTOS && active ? (
+        <>
+          <span className="sv-vivo inline-flex">
+            <Icon className={`h-4 w-4 text-pastel-accent sv-i-${item.id}`} />
+          </span>
+          <span className="sr-only">{item.label}</span>
+          <span aria-hidden="true" className="whitespace-nowrap">
+            {Array.from(item.label).map((letra, i) => (
+              <span key={i} className="sv-letra" style={{ '--l': i } as CSSProperties}>
+                {letra === ' ' ? '\u00a0' : letra}
+              </span>
+            ))}
+          </span>
+        </>
+      ) : (
+        <>
+          <Icon className={`h-4 w-4 text-pastel-accent ${active ? `sv-i-${item.id}` : ''}`} />
+          {item.label}
+        </>
+      )}
     </button>
   );
 }

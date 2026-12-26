@@ -158,8 +158,12 @@ export function tomarRecientes(): Set<number> {
 }
 
 let iniciado = false;
+
+/** Versión de prueba «Efectos»: se compila con VITE_EFECTOS=1 y añade más animaciones. */
+export const EFECTOS = import.meta.env.VITE_EFECTOS === '1';
 export function iniciarAnimaciones() {
   document.documentElement.classList.toggle('anim', animacionesActivas());
+  document.documentElement.classList.toggle('efectos', EFECTOS);
   if (iniciado) return;
   iniciado = true;
   document.addEventListener('pointerdown', onda, { passive: true });

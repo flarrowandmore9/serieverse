@@ -31,6 +31,11 @@ export type Show = ShowListItem & {
   trailer_key?: string | null;
   trailer_lang?: string | null;
   admin_locked?: string[] | null;
+  /** Títulos en otros idiomas (7.1). El que se ve siempre es «title». */
+  original_title?: string | null;
+  original_language?: string | null;
+  title_en?: string | null;
+  title_es?: string | null;
   /** scripted, animation, documentary, programa (concursos, realities…) o movie. */
   tv_type?: string | null;
 };
@@ -50,6 +55,20 @@ export type ShowProgress = {
   next_name: string | null;
   next_airdate: string | null;
   upcoming_airdate: string | null;
+};
+
+/** Seguir viendo (7.3): progreso más la temporada actual y el estado guardado. */
+export type EstadoSeguir = 'pausada' | 'quitada' | 'retomada';
+export type SeguirItem = ShowProgress & {
+  season: number | null;
+  season_aired: number;
+  season_watched: number;
+  season_total: number;
+  upcoming_season: number | null;
+  upcoming_number: number | null;
+  upcoming_name: string | null;
+  estado: EstadoSeguir | null;
+  estado_cambiado: string | null;
 };
 
 export type WatchStats = {

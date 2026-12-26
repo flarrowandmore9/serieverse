@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from 'react';
-import { Calendar, CheckCircle2, Clock, Edit3, Loader2, Plus, RefreshCw, Search, Settings, Sparkles, Trash2, Tv, X, XCircle } from 'lucide-react';
+import { AlertTriangle, Calendar, Check, CheckCircle2, Clock, Edit3, Loader2, Plus, RefreshCw, Search, Settings, Sparkles, Trash2, Tv, X, XCircle } from 'lucide-react';
+import { avisar } from '@/lib/animaciones';
+import { formatDate } from '@/lib/format';
 import { useAuth } from '@/context/AuthContext';
 import { fetchCatalog } from '@/lib/catalog';
 import { supabase } from '@/lib/supabase';
@@ -19,6 +21,9 @@ type EditorialCard = {
   network: string;
   date: string;
   posterUrl?: string;
+  /** Automática dudosa: solo la ve la administradora hasta que la confirme. */
+  revisar?: boolean;
+  motivo?: string | null;
 };
 
 type NewsViewProps = {
@@ -42,28 +47,48 @@ function sinAcentos(t: string): string {
   return t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
 }
 
+type FilaNoticia = {
+  id: number;
+  tipo: EditorialCard['category'];
+  temporada: number | null;
+  fecha: string;
+  evento: string | null;
+  revisar: boolean;
+  motivo: string | null;
+  show: { id: number; title: string; poster_url: string | null; network_name: string | null } | null;
+};
+
+function textoTemporada(n: FilaNoticia): string {
+  if (n.tipo === 'renewed') return n.temporada ? `Temporada ${n.temporada}` : '';
+  if (n.tipo === 'canceled') return n.temporada ? `${n.temporada} temporada${n.temporada === 1 ? '' : 's'}` : '';
+  if (n.tipo === 'estrenos') return n.evento ? `Estreno: ${formatDate(n.evento)}` : 'Estreno';
+  return n.evento ? `Estreno previsto: ${formatDate(n.evento)}` : 'Fecha de estreno por confirmar';
+}
+
 async function fetchNoticiasAuto(): Promise<EditorialCard[]> {
   const desde = new Date(Date.now() - DIAS_AUTO * 864e5).toISOString().slice(0, 10);
   const { data, error } = await supabase
     .from('noticias_auto')
-    .select('id, tipo, temporada, fecha, show:shows(id, title, poster_url, network_name)')
+    .select('id, tipo, temporada, fecha, evento, revisar, motivo, show:shows(id, title, poster_url, network_name)')
     .eq('oculta', false)
     .gte('fecha', desde)
     .order('fecha', { ascending: false })
-    .limit(300);
+    .limit(1000);
   if (error || !data) return [];
-  return (data as unknown as { id: number; tipo: 'renewed' | 'canceled'; temporada: number | null; fecha: string; show: { id: number; title: string; poster_url: string | null; network_name: string | null } | null }[])
+  return (data as unknown as FilaNoticia[])
     .filter((n) => n.show)
     .map((n) => ({
       id: `auto-${n.id}`,
       auto: true,
       showId: n.show!.id,
       title: n.show!.title,
-      season: n.temporada ? (n.tipo === 'renewed' ? `Temporada ${n.temporada}` : `${n.temporada} temporada${n.temporada === 1 ? '' : 's'}`) : '',
+      season: textoTemporada(n),
       category: n.tipo,
       network: n.show!.network_name ?? '',
       date: n.fecha,
       posterUrl: n.show!.poster_url ?? undefined,
+      revisar: n.revisar,
+      motivo: n.motivo,
     }));
 }
 const BLOGGER_FEED_KEY = 'serieverse_blogger_feed_url';
@@ -121,6 +146,11 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
   const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
   const [posterUrl, setPosterUrl] = useState('');
   const [saving, setSaving] = useState(false);
+  const [busqueda, setBusqueda] = useState('');
+  const [soloRevisar, setSoloRevisar] = useState(false);
+  const [actualizando, setActualizando] = useState(false);
+  const [enCatalogo, setEnCatalogo] = useState<ShowListItem[]>([]);
+  const [buscandoCatalogo, setBuscandoCatalogo] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
@@ -406,6 +436,59 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
     await saveCards(updated);
   };
 
+  // Busca en todo el catálogo para saber qué series tienen ya noticia y cuáles faltan (administradora).
+  useEffect(() => {
+    const term = busqueda.trim();
+    if (!isAdmin || term.length < 2) {
+      setEnCatalogo([]);
+      setBuscandoCatalogo(false);
+      return;
+    }
+    let vigente = true;
+    setBuscandoCatalogo(true);
+    const espera = window.setTimeout(async () => {
+      const lista = await fetchCatalog({ search: term, genre: '', sort: 'popular' }, 12).catch(() => []);
+      if (!vigente) return;
+      setEnCatalogo(lista);
+      setBuscandoCatalogo(false);
+    }, 300);
+    return () => {
+      vigente = false;
+      window.clearTimeout(espera);
+    };
+  }, [busqueda, isAdmin]);
+
+  const actualizarNoticias = async () => {
+    setActualizando(true);
+    try {
+      const { data, error } = await supabase.rpc('sv_noticias_barrido');
+      if (error) throw new Error(error.message);
+      setAutoCards(await fetchNoticiasAuto());
+      const nuevas = Number(data) || 0;
+      avisar(nuevas ? `${nuevas} noticia${nuevas === 1 ? '' : 's'} nueva${nuevas === 1 ? '' : 's'}` : 'Las noticias ya estaban al día');
+    } catch (e) {
+      avisar(`No se pudieron actualizar: ${e instanceof Error ? e.message : 'error desconocido'}`);
+    } finally {
+      setActualizando(false);
+    }
+  };
+
+  const confirmarNoticia = async (id: string) => {
+    const { error } = await supabase.from('noticias_auto').update({ revisar: false }).eq('id', Number(id.slice(5)));
+    if (error) {
+      avisar(`No se pudo confirmar: ${error.message}`);
+      return;
+    }
+    setAutoCards((prev) => prev.map((c) => (c.id === id ? { ...c, revisar: false, motivo: null } : c)));
+    avisar('Noticia confirmada: ya la ve todo el mundo');
+  };
+
+  const crearDesdeCatalogo = (show: ShowListItem) => {
+    handleOpenCreate();
+    handleSelectCatalogShow(show);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const networksList = useMemo(() => {
     const set = new Set<string>();
     cards.forEach((c) => {
@@ -431,9 +514,27 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
     return [...cards, ...extra];
   }, [cards, autoCards]);
 
+  const pendientes = useMemo(() => todas.filter((c) => c.revisar).length, [todas]);
+
+  /** Qué noticias tiene ya cada serie, para el buscador. */
+  const noticiasPorSerie = useMemo(() => {
+    const mapa = new Map<number, Set<EditorialCard['category']>>();
+    for (const c of todas) {
+      if (!c.showId) continue;
+      const set = mapa.get(c.showId) ?? new Set();
+      set.add(c.category);
+      mapa.set(c.showId, set);
+    }
+    return mapa;
+  }, [todas]);
+
   const filteredCards = useMemo(() => {
+    const term = sinAcentos(busqueda);
     return todas
       .filter((c) => {
+        // Si ya no queda ninguna pendiente, el filtro se apaga solo.
+        if (soloRevisar && pendientes > 0 && !c.revisar) return false;
+        if (term && !sinAcentos(c.title).includes(term)) return false;
         const matchesTab = activeTab === 'all' || c.category === activeTab;
         const elegida = TODAS.find((t) => t.label === selectedNetwork);
         const nombres = elegida ? elegida.names : [selectedNetwork];
@@ -446,7 +547,7 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
         return matchesTab && matchesNetwork;
       })
       .sort((a, b) => a.title.localeCompare(b.title, 'es', { sensitivity: 'base' }));
-  }, [todas, activeTab, selectedNetwork]);
+  }, [todas, activeTab, selectedNetwork, busqueda, soloRevisar, pendientes]);
 
   return (
     <div className="mx-auto max-w-6xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
@@ -477,12 +578,22 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
 
             <button
               type="button"
+              onClick={actualizarNoticias}
+              disabled={actualizando}
+              className="flex items-center gap-1.5 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-xs font-bold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:opacity-60 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
+            >
+              <RefreshCw className={`h-4 w-4 ${actualizando ? 'animate-spin' : ''}`} />
+              Actualizar noticias
+            </button>
+
+            <button
+              type="button"
               onClick={handleSyncBlogger}
               disabled={syncing}
               className="flex items-center gap-1.5 rounded-2xl border border-pastel-accent bg-pastel-accent/10 px-4 py-3 text-xs font-bold text-pastel-accent shadow-sm transition hover:bg-pastel-accent/20"
             >
               <RefreshCw className={`h-4 w-4 ${syncing ? 'animate-spin' : ''}`} />
-              Sincronizar
+              Sincronizar blog
             </button>
 
             <button
@@ -674,6 +785,80 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
         </form>
       )}
 
+      {/* Buscador por título */}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="relative min-w-0 flex-1 basis-64">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="search"
+              value={busqueda}
+              onChange={(e) => setBusqueda(e.target.value)}
+              placeholder="Buscar una serie en las noticias"
+              aria-label="Buscar una serie en las noticias"
+              className="w-full rounded-2xl border border-slate-200 bg-white py-2.5 pl-10 pr-4 text-sm text-slate-900 shadow-sm placeholder:text-slate-400 focus:border-pastel-accent focus:outline-none focus:ring-2 focus:ring-pastel-accent/30 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
+            />
+          </label>
+          {isAdmin && pendientes > 0 && (
+            <button
+              type="button"
+              onClick={() => setSoloRevisar((v) => !v)}
+              aria-pressed={soloRevisar}
+              className={`flex shrink-0 items-center gap-1.5 rounded-2xl px-4 py-2.5 text-xs font-bold shadow-sm transition ${soloRevisar ? 'bg-amber-500 text-white' : 'border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-200'}`}
+            >
+              <AlertTriangle className="h-4 w-4" />
+              Pendientes de revisar · {pendientes}
+            </button>
+          )}
+        </div>
+
+        {isAdmin && busqueda.trim().length >= 2 && (
+          <div className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <p className="mb-2 text-xs font-bold text-slate-500 dark:text-slate-400">En el catálogo</p>
+            {buscandoCatalogo ? (
+              <p className="flex items-center gap-2 text-xs text-slate-500"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Buscando…</p>
+            ) : enCatalogo.length === 0 ? (
+              <p className="text-xs text-slate-500">Ninguna serie del catálogo coincide.</p>
+            ) : (
+              <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+                {enCatalogo.map((show) => {
+                  const tiene = noticiasPorSerie.get(show.id);
+                  return (
+                    <li key={show.id} className="flex flex-wrap items-center gap-2 py-2">
+                      <button
+                        type="button"
+                        onClick={() => onOpenShow(show.id)}
+                        className="min-w-0 flex-1 truncate text-left text-sm font-bold text-slate-900 hover:text-pastel-accent dark:text-white"
+                      >
+                        {show.title}
+                      </button>
+                      {tiene && tiene.size > 0 ? (
+                        [...tiene].map((cat) => (
+                          <span key={cat} className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${CATEGORY_META[cat].badgeClass}`}>
+                            {CATEGORY_META[cat].label}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                          Sin noticia
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => crearDesdeCatalogo(show)}
+                        className="flex shrink-0 items-center gap-1 rounded-full bg-pastel-accent/10 px-3 py-1 text-[11px] font-bold text-pastel-accent transition hover:bg-pastel-accent/20"
+                      >
+                        <Plus className="h-3 w-3" /> Añadir
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        )}
+      </div>
+
       {/* Menú de Filtros */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="max-w-full overflow-x-auto">
@@ -752,6 +937,12 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
                         Auto
                       </span>
                     )}
+                    {card.revisar && (
+                      <span className="mt-1 flex w-fit items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-extrabold text-amber-800 dark:bg-amber-950/70 dark:text-amber-200">
+                        <AlertTriangle className="h-3 w-3" />
+                        Pendiente de revisar{card.motivo ? ` · ${card.motivo}` : ''}
+                      </span>
+                    )}
 
                     <h3 
                       onClick={() => card.showId && onOpenShow(card.showId)}
@@ -781,7 +972,18 @@ export default function NewsView({ onOpenShow }: NewsViewProps) {
 
                 {/* Botones de Administradora (Editar / Borrar) */}
                 {isAdmin && (
-                  <div className="absolute right-3 top-3 flex items-center gap-1 opacity-0 transition group-hover:opacity-100">
+                  <div className="absolute right-3 top-3 flex items-center gap-1 transition [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100">
+                    {card.revisar && (
+                      <button
+                        type="button"
+                        onClick={() => confirmarNoticia(card.id)}
+                        title="Confirmar: la verá todo el mundo"
+                        aria-label="Confirmar noticia"
+                        className="rounded-lg bg-white/90 p-1.5 text-emerald-600 shadow-sm transition hover:text-emerald-700 dark:bg-slate-800 dark:text-emerald-300"
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                     {<button
                       type="button"
                       onClick={() => handleOpenEdit(card)}

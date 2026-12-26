@@ -1,3 +1,4 @@
+import Capa from '@/components/Capa';
 import { X } from 'lucide-react';
 
 type LegalNoticeModalProps = {
@@ -6,7 +7,8 @@ type LegalNoticeModalProps = {
 
 export default function LegalNoticeModal({ onClose }: LegalNoticeModalProps) {
   return (
-    <div className="sv-velo fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-4 backdrop-blur-sm sm:items-center" role="dialog" aria-modal="true" aria-labelledby="legal-title">
+    <Capa>
+<div className="sv-velo fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-4 backdrop-blur-sm sm:items-center" role="dialog" aria-modal="true" aria-labelledby="legal-title">
       <div className="sv-hoja w-full max-w-lg space-y-5 rounded-3xl bg-white p-6 shadow-2xl dark:bg-slate-900 sm:p-8">
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -37,5 +39,6 @@ export default function LegalNoticeModal({ onClose }: LegalNoticeModalProps) {
         </button>
       </div>
     </div>
+</Capa>
   );
 }
