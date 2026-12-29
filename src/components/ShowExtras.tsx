@@ -1,14 +1,13 @@
 import { useEffect, useState, type CSSProperties, type FormEvent } from 'react';
 import { Check, ChevronDown, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { clave, ocultarEspecial, partirTitulo, unirTitulo } from '@/lib/especialesAuto';
+import { useAsyncData } from '@/hooks/useAsyncData';
+import { fetchAppSettings, upsertAppSetting } from '@/lib/admin';
 import Capa from '@/components/Capa';
-import Cartel from '@/components/Cartel';
-import PosterField from '@/components/PosterField';
 import { avisar, vibrar } from '@/lib/animaciones';
 import { explicarError } from '@/lib/admin';
 import { formatDate, toIsoDate } from '@/lib/format';
 import {
-  NOMBRE_TIPO,
-  TIPOS_ESPECIAL,
   borrarEspecial,
   crearEspecial,
   editarEspecial,
@@ -16,19 +15,7 @@ import {
   marcarEspecial,
   type DatosEspecial,
   type Especial,
-  type TipoEspecial,
 } from '@/lib/extras';
-
-const LAVANDA = 'bg-pastel-lavender text-pastel-mauveInk dark:bg-pastel-lavenderDark dark:text-pastel-mauveInkDark';
-const ROSA = 'bg-pastel-rose text-rose-900 dark:bg-pastel-roseDark dark:text-rose-200';
-const ESTILO_TIPO: Record<TipoEspecial, string> = {
-  documental: LAVANDA,
-  making_of: ROSA,
-  podcast: LAVANDA,
-  entrevista: ROSA,
-  especial: LAVANDA,
-  otro: ROSA,
-};
 
 const inputClass =
   'w-full rounded-xl border border-slate-200 bg-pastel-cream px-3 py-2 text-sm text-slate-900 focus:border-pastel-accent focus:outline-none focus:ring-2 focus:ring-pastel-accent/30 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100';
@@ -36,26 +23,38 @@ const inputClass =
 type Props = {
   showTitle: string;
   showId: number;
-  /** Cartel de la serie, para los especiales sin imagen propia. */
-  poster: string | null;
   especiales: Especial[];
   cargando: boolean;
   /** No se han podido cargar: se ofrece volver a pedirlos. */
   fallo?: string | null;
-  isAdmin: boolean;
+  /** «Editar episodios» abierto. */
+  edicion: boolean;
   onChanged: () => void;
 };
 
-/** «Especiales»: se despliega debajo de la última temporada, como una más, pero no cuenta en el progreso. */
-export default function ShowExtras({ showTitle, showId, poster, especiales, cargando, fallo, isAdmin, onChanged }: Props) {
+/** «Especiales»: una temporada más, debajo de la última. No cuenta en el progreso. */
+export default function ShowExtras({ showTitle, showId, especiales, cargando, fallo, edicion, onChanged }: Props) {
   const [abierto, setAbierto] = useState(false);
   const [vistos, setVistos] = useState<Set<number>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [recien, setRecien] = useState<number | null>(null);
   const [formulario, setFormulario] = useState<Especial | 'nuevo' | null>(null);
   const [porBorrar, setPorBorrar] = useState<number | null>(null);
+  const [cabecera, setCabecera] = useState<{ titulo: string; nota: string } | null>(null);
+  const ajustes = useAsyncData(() => fetchAppSettings(), [showId]);
+  const clave0 = `${showId}-0`;
+  const mapa = (k: string): Record<string, string> => {
+    try {
+      return JSON.parse(ajustes.data?.[k] || '{}');
+    } catch {
+      return {};
+    }
+  };
+  const tituloBloque = mapa('season_headers')[clave0]?.trim();
+  const nota = mapa('season_notes')[clave0]?.trim();
   const hoy = toIsoDate(new Date());
   const ids = especiales.map((e) => e.id).join(',');
+  const filas = agrupar(especiales);
 
   useEffect(() => {
     let vivo = true;
@@ -100,6 +99,7 @@ export default function ShowExtras({ showTitle, showId, poster, especiales, carg
     setPorBorrar(null);
     setError(null);
     try {
+      await ocultarEspecial(showId, e.titulo);
       await borrarEspecial(e.id);
       avisar(`Especial borrado: ${e.titulo}`);
       onChanged();
@@ -108,123 +108,160 @@ export default function ShowExtras({ showTitle, showId, poster, especiales, carg
     }
   };
 
+  const guardarCabecera = async (ev: FormEvent) => {
+    ev.preventDefault();
+    if (!cabecera) return;
+    try {
+      for (const [k, v] of [['season_headers', cabecera.titulo], ['season_notes', cabecera.nota]]) {
+        const m = mapa(k);
+        if (v.trim()) m[clave0] = v.trim();
+        else delete m[clave0];
+        await upsertAppSetting(k, JSON.stringify(m));
+      }
+      setCabecera(null);
+      ajustes.reload();
+    } catch (err) {
+      setError(`No se pudo guardar. ${explicarError(err)}`);
+    }
+  };
+
   const total = especiales.length;
   const cuenta = especiales.filter((e) => vistos.has(e.id)).length;
 
   return (
     <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
-      <button
-        type="button"
-        onClick={() => setAbierto((v) => !v)}
-        aria-expanded={abierto}
-        className="flex w-full items-center justify-between gap-2 px-3 py-3 text-left transition hover:bg-pastel-cream/60 dark:hover:bg-slate-800 sm:gap-3 sm:px-4"
-      >
-        <p className="min-w-0 truncate text-xs font-black uppercase tracking-wide text-pastel-accent">Especiales</p>
-        <span className="flex shrink-0 items-center gap-3">
-          <span className="flex items-center gap-2 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-            <span className="h-1.5 w-12 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700 sm:w-16">
-              <span className="block h-full rounded-full bg-pastel-accent transition-all duration-500 ease-out" style={{ width: `${total ? (cuenta / total) * 100 : 0}%` }} />
-            </span>
-            <span className="tabular-nums">
-              {cuenta}/{total}
-            </span>
+      <div className="flex items-center gap-2 pr-3 transition hover:bg-pastel-cream/60 dark:hover:bg-slate-800">
+        <button type="button" onClick={() => setAbierto((v) => !v)} aria-expanded={abierto} className="flex min-w-0 flex-1 items-center justify-between gap-2 px-3 py-3 text-left sm:gap-3 sm:px-4">
+          <p className="min-w-0 truncate whitespace-nowrap text-xs font-black uppercase tracking-wide text-pastel-accent">
+            {tituloBloque || (
+              <>
+                Especiales<span className="font-semibold normal-case text-slate-500 dark:text-slate-400"> · {total} ep.</span>
+              </>
+            )}
+          </p>
+          <span className="flex shrink-0 items-center gap-3">
+            {total > 0 && (
+              <span className="flex items-center gap-2 text-[11px] font-semibold text-slate-500">
+                <span className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-slate-200 sm:block dark:bg-slate-700">
+                  <span className="block h-full rounded-full bg-pastel-accent transition-all duration-500 ease-out" style={{ width: `${(cuenta / total) * 100}%` }} />
+                </span>
+                <span className="tabular-nums">{cuenta}/{total}</span>
+              </span>
+            )}
+            <ChevronDown className="sv-chevron h-4 w-4 text-slate-500" />
           </span>
-          <ChevronDown className="sv-chevron h-4 w-4 text-slate-500" />
-        </span>
-      </button>
+        </button>
+        {edicion && (
+          <button
+            type="button"
+            onClick={() => {
+              setAbierto(true);
+              setCabecera({ titulo: tituloBloque ?? '', nota: nota ?? '' });
+            }}
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 transition hover:border-pastel-accent hover:text-pastel-accent dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <Pencil className="h-3 w-3" />
+            Editar
+          </button>
+        )}
+      </div>
 
       {abierto && (
-        <div className="sv-despliega border-t border-slate-200 dark:border-slate-700">
-          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-            <p className="min-w-0 flex-1 basis-52 text-xs text-slate-500 dark:text-slate-400">Los especiales no cuentan como episodios de la temporada.</p>
-            {isAdmin && (
-              <button
-                type="button"
-                onClick={() => setFormulario('nuevo')}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-pastel-accent px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-pastel-accentHover"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Añadir especial
-              </button>
-            )}
-          </div>
-
+        <div className="sv-despliega">
           {error && (
-            <p key={error} role="alert" className="sv-sacude mx-4 mb-3 rounded-xl bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-200">
+            <p key={error} role="alert" className="sv-sacude mx-4 my-2 rounded-xl bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-200">
               {error}
             </p>
           )}
 
           {fallo ? (
-            <div role="alert" className="flex flex-wrap items-center justify-between gap-2 px-4 pb-4 text-xs font-semibold text-rose-700 dark:text-rose-300">
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs font-semibold text-rose-700 dark:text-rose-300">
               No se han podido cargar los especiales.
-              <button type="button" onClick={onChanged} className="rounded-lg bg-rose-700 px-3 py-1.5 font-bold text-white transition hover:bg-rose-800">
-                Reintentar
-              </button>
+              <button type="button" onClick={onChanged} className="rounded-lg bg-rose-700 px-3 py-1.5 font-bold text-white">Reintentar</button>
             </div>
           ) : total === 0 ? (
-            <p className="px-4 pb-5 pt-1 text-center text-sm text-slate-500 dark:text-slate-400">
+            <p className="border-t border-slate-200 px-4 py-3 text-center text-sm text-slate-500 dark:border-slate-700">
               {cargando ? 'Cargando especiales...' : 'Esta serie todavía no tiene especiales.'}
             </p>
           ) : (
             <ul className="divide-y divide-slate-200 border-t border-slate-200 dark:divide-slate-700 dark:border-slate-700">
-              {especiales.map((e, i) => {
+              {filas.map((e, i) => {
                 const visto = vistos.has(e.id);
                 const emitido = !e.fecha || e.fecha <= hoy;
-                const datos = [`E${String(i + 1).padStart(2, '0')}`, e.fecha ? formatDate(e.fecha) : 'Sin fecha', e.duracion ? `${e.duracion} min` : null].filter(Boolean).join(' · ');
                 return (
-                  <li key={e.id} style={{ '--i': i } as CSSProperties} className="sv-ep flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-3 sm:px-4">
-                    <span className={`flex h-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-100 dark:bg-slate-800 ${e.imagen ? 'w-20' : 'w-10'}`}>
-                      <Cartel url={e.imagen ?? poster} tam="sm" icono="h-5 w-5" />
-                    </span>
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${ESTILO_TIPO[e.tipo] ?? LAVANDA}`}>{NOMBRE_TIPO[e.tipo] ?? 'Otro'}</span>
-                      <p className={`break-words text-xs font-bold leading-snug transition-colors duration-300 ${visto ? 'text-slate-500 dark:text-slate-400' : 'text-slate-900 dark:text-white'}`}>{e.titulo}</p>
-                      <p className="text-[11px] tabular-nums text-slate-500 dark:text-slate-400">{datos}</p>
-                    </div>
-                    {isAdmin && (
-                      <div className="order-last flex w-full justify-end gap-1 sm:order-none sm:w-auto">
-                        <button
-                          type="button"
-                          onClick={() => setFormulario(e)}
-                          aria-label={`Editar ${e.titulo}`}
-                          className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-pastel-accent dark:text-slate-300 dark:hover:bg-slate-800"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => borrar(e)}
-                          onBlur={() => porBorrar === e.id && setPorBorrar(null)}
-                          aria-label={porBorrar === e.id ? `Confirmar: borrar ${e.titulo}` : `Borrar ${e.titulo}`}
-                          className={`flex h-8 min-w-8 items-center justify-center rounded-lg text-xs font-bold transition ${porBorrar === e.id ? 'bg-rose-50 px-2 text-rose-700 dark:bg-rose-950/60 dark:text-rose-200' : 'text-slate-500 hover:bg-slate-100 hover:text-rose-600 dark:text-slate-300 dark:hover:bg-slate-800'}`}
-                        >
-                          {porBorrar === e.id ? 'Borrar' : <Trash2 className="h-3.5 w-3.5" />}
-                        </button>
-                      </div>
-                    )}
+                  <li key={e.id} style={{ '--i': i } as CSSProperties} className="sv-ep flex gap-3 px-4 py-2.5 text-sm">
                     <button
                       type="button"
-                      disabled={!emitido}
+                      disabled={!emitido && !visto}
                       onClick={() => cambiarVisto(e)}
                       aria-pressed={visto}
                       aria-label={visto ? `Desmarcar ${e.titulo}` : `Marcar ${e.titulo} como visto`}
                       title={emitido ? (visto ? 'Visto' : 'Marcar como visto') : 'Todavía no se ha emitido'}
-                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition ${visto && recien === e.id ? 'sv-pop' : ''} ${
+                      className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full transition ${visto && recien === e.id ? 'sv-pop' : ''} ${
                         visto
                           ? 'bg-pastel-accent text-white'
                           : emitido
                             ? 'text-transparent ring-2 ring-inset ring-slate-300 hover:ring-pastel-accent dark:ring-slate-600'
-                            : 'cursor-not-allowed text-transparent opacity-50 ring-2 ring-inset ring-slate-200 dark:ring-slate-700'
+                            : 'cursor-not-allowed text-transparent ring-2 ring-inset ring-slate-200 opacity-50 dark:ring-slate-700'
                       }`}
                     >
-                      <Check className={`h-4 w-4 ${visto && recien === e.id ? 'sv-tick' : ''}`} strokeWidth={3.5} />
+                      <Check className={`h-3 w-3 ${visto && recien === e.id ? 'sv-tick' : ''}`} strokeWidth={3.5} />
                     </button>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className={`min-w-0 break-words text-xs font-bold transition-colors duration-300 ${visto ? 'text-slate-500 dark:text-slate-400' : 'text-slate-900 dark:text-white'}`}>
+                          <span className={visto ? 'line-through decoration-slate-300 dark:decoration-slate-600' : ''}>{e.titulo}</span>
+                        </div>
+                        <span className="shrink-0 text-xs text-slate-500">
+                          {e.fecha ? formatDate(e.fecha) : 'Fecha por confirmar'}
+                          {e.duracion ? ` · ${e.duracion} min` : ''}
+                        </span>
+                      </div>
+                    </div>
+                    {edicion && (
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button type="button" onClick={() => setFormulario(e)} aria-label={`Editar ${e.titulo}`} className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:text-pastel-accent dark:text-slate-300">
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button type="button" onClick={() => borrar(e)} onBlur={() => porBorrar === e.id && setPorBorrar(null)} aria-label={porBorrar === e.id ? `Confirmar: borrar ${e.titulo}` : `Borrar ${e.titulo}`} className="flex h-8 min-w-8 items-center justify-center rounded-lg text-xs font-bold text-slate-500 hover:text-rose-600 dark:text-slate-300">
+                          {porBorrar === e.id ? 'Borrar' : <Trash2 className="h-3.5 w-3.5" />}
+                        </button>
+                      </div>
+                    )}
                   </li>
                 );
               })}
             </ul>
           )}
+
+          {nota && <div className="border-t border-slate-200 bg-pastel-mauve/80 px-4 py-2.5 text-xs font-semibold text-pastel-mauveInk dark:border-slate-700 dark:bg-pastel-mauveDark dark:text-pastel-mauveInkDark">{nota}</div>}
+
+          {edicion && cabecera && (
+            <form onSubmit={guardarCabecera} className="space-y-3 border-t border-slate-200 bg-pastel-cream/50 p-4 dark:border-slate-700 dark:bg-slate-800/40">
+              <p className="text-xs font-bold text-slate-900 dark:text-white">Editar Especiales</p>
+              <label className="block space-y-1">
+                <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Texto del bloque</span>
+                <input value={cabecera.titulo} onChange={(e) => setCabecera({ ...cabecera, titulo: e.target.value })} placeholder={`Especiales · ${total} ep.`} className={inputClass} />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Mensaje adicional (opcional)</span>
+                <input value={cabecera.nota} onChange={(e) => setCabecera({ ...cabecera, nota: e.target.value })} className={inputClass} />
+              </label>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setCabecera(null)} className="rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">Cancelar</button>
+                <button type="submit" className="rounded-xl bg-pastel-accent px-4 py-1.5 text-xs font-bold text-white">Guardar</button>
+              </div>
+            </form>
+          )}
+        </div>
+      )}
+
+      {edicion && (
+        <div className="border-t border-slate-200 px-4 py-2.5 dark:border-slate-700">
+          <button type="button" onClick={() => setFormulario('nuevo')} className="inline-flex items-center gap-1.5 rounded-xl bg-pastel-accent px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-pastel-accentHover">
+            <Plus className="h-3.5 w-3.5" />
+            Añadir especial
+          </button>
         </div>
       )}
 
@@ -232,6 +269,7 @@ export default function ShowExtras({ showTitle, showId, poster, especiales, carg
         <FormularioEspecial
           showId={showId}
           showTitle={showTitle}
+          lista={especiales}
           especial={formulario === 'nuevo' ? null : formulario}
           onClose={() => setFormulario(null)}
           onSaved={(texto) => {
@@ -245,24 +283,37 @@ export default function ShowExtras({ showTitle, showId, poster, especiales, carg
   );
 }
 
+/** Los episodios de un mismo especial van seguidos y en orden, sin que se note. */
+function agrupar(lista: Especial[]): Especial[] {
+  const grupos = new Map<string, Especial[]>();
+  for (const e of lista) {
+    const k = clave(e.titulo).split('#')[0];
+    grupos.set(k, [...(grupos.get(k) ?? []), e]);
+  }
+  return [...grupos.values()].flatMap((g) => g.sort((a, b) => (partirTitulo(a.titulo).n ?? 0) - (partirTitulo(b.titulo).n ?? 0)));
+}
+
 function FormularioEspecial({
   showId,
   showTitle,
   especial,
+  lista,
   onClose,
   onSaved,
 }: {
   showId: number;
   showTitle: string;
   especial: Especial | null;
+  lista: Especial[];
   onClose: () => void;
   onSaved: (texto: string) => void;
 }) {
-  const [tipo, setTipo] = useState<TipoEspecial>(especial?.tipo ?? 'documental');
-  const [titulo, setTitulo] = useState(especial?.titulo ?? '');
+  const inicial = partirTitulo(especial?.titulo ?? '');
+  const [titulo, setTitulo] = useState(inicial.base);
+  const [numero, setNumero] = useState(inicial.n ? String(inicial.n) : '');
+  const [cuantos, setCuantos] = useState('');
   const [fecha, setFecha] = useState(especial?.fecha ?? '');
   const [duracion, setDuracion] = useState(especial?.duracion ? String(especial.duracion) : '');
-  const [imagen, setImagen] = useState(especial?.imagen ?? '');
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -279,18 +330,27 @@ function FormularioEspecial({
     if (!t) return setError('Escribe el título del especial.');
     const min = duracion.trim() ? Number(duracion) : null;
     if (min !== null && (!Number.isInteger(min) || min < 1 || min > 1000)) return setError('La duración va en minutos, entre 1 y 1000.');
-    const img = imagen.trim();
-    if (img && !/^https:\/\/\S+$/.test(img)) return setError('La imagen tiene que ser una dirección que empiece por https://');
-    const datos: DatosEspecial = { tipo, titulo: t, fecha: fecha || null, duracion: min, imagen: img || null };
+    const n = numero.trim() ? Number(numero) : null;
+    const todos = cuantos.trim() ? Number(cuantos) : null;
+    if ([n, todos].some((v) => v !== null && (!Number.isInteger(v) || v < 1 || v > 200))) return setError('El número y el total de episodios van de 1 a 200.');
+    const propio = todos && !n ? 1 : n;
+    const nombre = unirTitulo(t, propio);
+    const repetido = lista.some((x) => x.id !== especial?.id && clave(x.titulo) === clave(nombre));
+    if (repetido) return setError('Ese especial ya está en la lista.');
+    // Tipo e imagen no se piden: al editar se conservan los que hubiera.
+    const datos: DatosEspecial = { tipo: especial?.tipo ?? 'especial', titulo: nombre, fecha: fecha || null, duracion: min, imagen: especial?.imagen ?? null };
     setGuardando(true);
     try {
       if (especial) {
+        if (clave(especial.titulo) !== clave(nombre)) await ocultarEspecial(showId, especial.titulo);
         await editarEspecial(especial.id, datos);
-        onSaved(`Guardado: ${t}`);
-      } else {
-        await crearEspecial(showId, datos);
-        onSaved(`Especial añadido: ${t}`);
+      } else await crearEspecial(showId, datos);
+      const hay = new Set([...lista.map((x) => clave(x.titulo)), clave(nombre)]);
+      for (let k = 1; k <= (todos ?? 0); k++) {
+        const otro = unirTitulo(t, k);
+        if (!hay.has(clave(otro))) await crearEspecial(showId, { tipo: datos.tipo, titulo: otro, fecha: null, duracion: null, imagen: null });
       }
+      onSaved(`Guardado: ${nombre}`);
     } catch (err) {
       setError(`No se pudo guardar el especial. ${explicarError(err)}`);
       setGuardando(false);
@@ -317,31 +377,20 @@ function FormularioEspecial({
           </div>
 
           <form onSubmit={guardar} noValidate className="space-y-3">
-            <fieldset className="space-y-1">
-              <legend className="text-xs font-semibold text-slate-700 dark:text-slate-300">Tipo</legend>
-              <div className="flex flex-wrap gap-2 pt-1">
-                {TIPOS_ESPECIAL.map((t) => (
-                  <button
-                    key={t.valor}
-                    type="button"
-                    aria-pressed={tipo === t.valor}
-                    onClick={() => setTipo(t.valor)}
-                    className={`rounded-full px-3 py-1.5 text-xs font-bold transition ${
-                      tipo === t.valor ? 'bg-pastel-accent text-white' : 'bg-pastel-lavender text-pastel-mauveInk hover:ring-2 hover:ring-pastel-accent/40 dark:bg-pastel-lavenderDark dark:text-pastel-mauveInkDark'
-                    }`}
-                  >
-                    {t.nombre}
-                  </button>
-                ))}
-              </div>
-            </fieldset>
-
             <label className="block space-y-1">
               <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Título</span>
               <input value={titulo} onChange={(e) => setTitulo(e.target.value)} maxLength={200} placeholder="Ej: Así se hizo" className={inputClass} />
             </label>
 
             <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block space-y-1">
+                <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Número de episodio (si lo tiene)</span>
+                <input type="number" min={1} value={numero} onChange={(e) => setNumero(e.target.value)} className={inputClass} />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Total de episodios (si se sabe)</span>
+                <input type="number" min={1} value={cuantos} onChange={(e) => setCuantos(e.target.value)} className={inputClass} />
+              </label>
               <label className="block space-y-1">
                 <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Fecha (opcional)</span>
                 <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} className={inputClass} />
@@ -351,9 +400,6 @@ function FormularioEspecial({
                 <input type="number" inputMode="numeric" min={1} max={1000} value={duracion} onChange={(e) => setDuracion(e.target.value)} placeholder="Ej: 45" className={inputClass} />
               </label>
             </div>
-
-            <PosterField value={imagen} onChange={setImagen} etiqueta="Imagen (opcional)" apaisada />
-
             {error && (
               <p key={error} role="alert" className="sv-sacude rounded-xl bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-200">
                 {error}

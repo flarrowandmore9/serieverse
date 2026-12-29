@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEven
 import { Check, ChevronDown, Plus, Trash2 } from 'lucide-react';
 import { vibrar } from '@/lib/animaciones';
 import EpisodeSynopsis from '@/components/EpisodeSynopsis';
-import { fetchSeasonOverviews, fetchTvmazeSummaries, findTmdbId, type Synopsis } from '@/lib/tmdb';
+import { fetchSeasonOverviews, fetchTvmazeSummaries, findTmdbId, fetchSeasonTotals, type Synopsis } from '@/lib/tmdb';
 import { toIsoDate } from '@/lib/format';
 import { useAuth } from '@/context/AuthContext';
 import { useAsyncData } from '@/hooks/useAsyncData';
@@ -90,6 +90,12 @@ export default function ShowSeasons({ showId, tmdbId, showRef, episodes, watched
     }
     return [...grouped.entries()].sort(([a], [b]) => a - b);
   }, [episodes]);
+
+  // Total real de cada temporada, aunque aún no estén cargados todos sus episodios.
+  const totales = useAsyncData(async () => {
+    const id = tmdbId ?? (showRef ? await findTmdbId(showRef).catch(() => null) : null);
+    return id ? fetchSeasonTotals(id) : new Map<number, number>();
+  }, [showId, tmdbId]);
 
   const [openSeason, setOpenSeason] = useState<number | null>(inicio?.temporada ?? null);
   const caja = useRef<HTMLDivElement>(null);
@@ -274,7 +280,7 @@ export default function ShowSeasons({ showId, tmdbId, showRef, episodes, watched
         ) : (
           <>
             Temporada {season}
-            <span className="font-semibold normal-case text-slate-500 dark:text-slate-400"> · {list.length} ep.</span>
+            <span className="font-semibold normal-case text-slate-500 dark:text-slate-400"> · {Math.max(list.length, totales.data?.get(season) ?? 0)} ep.</span>
           </>
         );
         const seasonPremieres = matchesBySeason.get(season) ?? [];
@@ -291,6 +297,8 @@ export default function ShowSeasons({ showId, tmdbId, showRef, episodes, watched
         const airedIds = list.filter((e) => e.airdate && e.airdate <= today).map((e) => e.tvmaze_episode_id);
         const seenCount = watched ? airedIds.filter((id) => watched.has(id)).length : 0;
         const seasonDone = airedIds.length > 0 && seenCount === airedIds.length;
+        const total = Math.max(list.length, totales.data?.get(season) ?? 0);
+        const alDia = seasonDone && airedIds.length < total;
         const proximo = watched && watched.size > 0 ? airedIds.find((id) => !watched.has(id)) : undefined;
 
         const episodesList = (
@@ -374,10 +382,10 @@ export default function ShowSeasons({ showId, tmdbId, showRef, episodes, watched
                   {watched && airedIds.length > 0 && (
                     <span className="flex items-center gap-2 text-[11px] font-semibold text-slate-500">
                       <span className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-slate-200 sm:block dark:bg-slate-700">
-                        <span className={`block h-full rounded-full bg-pastel-accent transition-all duration-500 ease-out ${seenCount > 0 && seenCount < airedIds.length ? 'sv-viva' : ''}`} style={{ width: `${(seenCount / airedIds.length) * 100}%` }} />
+                        <span className={`block h-full rounded-full bg-pastel-accent transition-all duration-500 ease-out ${seenCount > 0 && seenCount < airedIds.length ? 'sv-viva' : ''}`} style={{ width: `${(seenCount / total) * 100}%` }} />
                       </span>
                       <span className="tabular-nums">
-                        <span key={seenCount} className="sv-pop inline-block">{seenCount}</span>/{airedIds.length}
+                        <span key={seenCount} className="sv-pop inline-block">{seenCount}</span>/{total}
                       </span>
                     </span>
                   )}
@@ -394,8 +402,8 @@ export default function ShowSeasons({ showId, tmdbId, showRef, episodes, watched
                       : 'bg-white text-slate-700 ring-1 ring-slate-200 hover:text-pastel-accent hover:ring-pastel-accent dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700'
                   }`}
                 >
-                  <span className="sm:hidden">{seasonDone ? 'Vista' : 'Marcar'}</span>
-                  <span className="hidden sm:inline">{seasonDone ? 'Temporada vista' : 'Marcar temporada'}</span>
+                  <span className="sm:hidden">{alDia ? 'Al día' : seasonDone ? 'Vista' : 'Marcar'}</span>
+                  <span className="hidden sm:inline">{alDia ? 'Al día' : seasonDone ? 'Temporada vista' : 'Marcar temporada'}</span>
                 </button>
               )}
             </div>

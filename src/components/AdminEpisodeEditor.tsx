@@ -861,6 +861,7 @@ export default function AdminEpisodeEditor({
           );
         })
       )}
+      {children}
       <div className="flex flex-wrap gap-2">
         {seasons.length > 0 && (
           <button type="button" onClick={() => openAddEpisodeModal()} className={BOTON_ANADIR}>
@@ -873,7 +874,6 @@ export default function AdminEpisodeEditor({
           Añadir temporada {ultimaTemporada + 1}
         </button>
       </div>
-      {children}
     </div>
   );
 }

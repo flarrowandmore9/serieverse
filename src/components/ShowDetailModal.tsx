@@ -12,6 +12,7 @@ import AdminEpisodeEditor from '@/components/AdminEpisodeEditor';
 import ShowSeasons from '@/components/ShowSeasons';
 import ShowExtras from '@/components/ShowExtras';
 import { fetchEspeciales } from '@/lib/extras';
+import { sincronizarEspeciales } from '@/lib/especialesAuto';
 import EditShowForm from '@/components/EditShowForm';
 import { ErrorState, LoadingState } from '@/components/PageStates';
 import { useAuth } from '@/context/AuthContext';
@@ -144,15 +145,24 @@ export default function ShowDetailModal({ showId, onClose, onRequireLogin, onOpe
     [cambiarSerie],
   );
 
+  // Al abrir la ficha la administradora, entran o se completan los especiales de TMDB y TVMaze.
+  const { reload: recargarEspeciales } = especiales;
+  useEffect(() => {
+    if (!isAdmin || !show) return;
+    sincronizarEspeciales(show)
+      .then((cambio) => cambio && recargarEspeciales())
+      .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAdmin, show?.id]);
+
   const bloqueEspeciales = show && (
     <ShowExtras
       showId={show.id}
       showTitle={show.title}
-      poster={show.poster_url}
       especiales={listaEspeciales}
       cargando={especiales.loading}
       fallo={especiales.error}
-      isAdmin={isAdmin}
+      edicion={isAdmin && adminEditing}
       onChanged={especiales.reload}
     />
   );

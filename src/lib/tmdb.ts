@@ -144,3 +144,8 @@ export async function fetchPersona(actor: string, showTmdbId: number | null): Pr
   const nombre = latino(p.name) ? p.name : latino(actor) ? actor : (p.also_known_as ?? []).find(latino) ?? p.name ?? actor;
   return { id, name: nombre, photo: p.profile_path ? `https://image.tmdb.org/t/p/w185${p.profile_path}` : null, series };
 }
+
+export async function fetchSeasonTotals(tmdbId: number): Promise<Map<number, number>> {
+  const r = await get(`/tv/${tmdbId}`);
+  return new Map(((r?.seasons ?? []) as any[]).map((s) => [s.season_number as number, s.episode_count as number]));
+}
